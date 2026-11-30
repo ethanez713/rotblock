@@ -170,30 +170,17 @@ fun formatHoursMinutes(ms: Long): String {
 
 data class YTick(val valueMs: Long, val label: String)
 
-/**
- * Y-axis for the 30-day bars. Usage charts always tick in hours. Emergency charts tick every
- * 15 minutes until a day would need more than six of those lines, then hours.
- */
-fun yTicks(maxMs: Long, quarterHour: Boolean): Pair<Long, List<YTick>> {
-    val hour = 3_600_000L
+/** Y-axis for the 30-day bars: the shorter the tallest day, the finer the gridlines. */
+fun yTicks(maxMs: Long): Pair<Long, List<YTick>> {
     val quarter = 15 * 60_000L
-    if (quarterHour && maxMs <= 90 * 60_000L) {
-        val top = maxOf(quarter, ((maxMs + quarter - 1) / quarter) * quarter)
-        val ticks = ArrayList<YTick>()
-        var v = quarter
-        while (v <= top) {
-            ticks.add(YTick(v, formatYLabel(v)))
-            v += quarter
-        }
-        return top to ticks
+    val hour = 4 * quarter
+    val step = when {
+        maxMs <= hour -> quarter
+        maxMs <= 2 * hour -> 2 * quarter
+        else -> hour
     }
-    val top = maxOf(hour, ((maxMs + hour - 1) / hour) * hour)
-    val ticks = ArrayList<YTick>()
-    var v = hour
-    while (v <= top) {
-        ticks.add(YTick(v, formatYLabel(v)))
-        v += hour
-    }
+    val top = maxOf(step, ((maxMs + step - 1) / step) * step)
+    val ticks = (step..top step step).map { YTick(it, formatYLabel(it)) }
     return top to ticks
 }
 

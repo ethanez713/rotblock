@@ -482,7 +482,6 @@ private fun EmergencyStep(
     DayBars(
         appMs = stats?.emergencyDailyMs?.ifEmpty { List(STATS_DAYS) { 0L } }
             ?: List(STATS_DAYS) { 0L },
-        quarterHour = true,
         onDark = isSystemInDarkTheme(),
     )
     Spacer(Modifier.height(10.dp))

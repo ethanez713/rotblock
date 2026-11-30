@@ -325,24 +325,29 @@ class DeltaMinutesTest {
 
 class YTicksTest {
 
+    private fun labels(maxMs: Long) = yTicks(maxMs).second.map { it.label }
+
     @Test
-    fun `usage charts tick in hours even when the max day is under an hour`() {
-        val (top, ticks) = yTicks(20 * MIN, quarterHour = false)
-        assertEquals(HOUR, top)
-        assertEquals(listOf("1h"), ticks.map { it.label })
+    fun `an empty chart still has one 15-minute line`() {
+        assertEquals(15 * MIN, yTicks(0L).first)
+        assertEquals(listOf("15m"), labels(0L))
     }
 
     @Test
-    fun `emergency charts tick every 15 minutes when a day stays under 90m`() {
-        val (top, ticks) = yTicks(45 * MIN, quarterHour = true)
-        assertEquals(45 * MIN, top)
-        assertEquals(listOf("15m", "30m", "45m"), ticks.map { it.label })
+    fun `up to an hour ticks every 15 minutes`() {
+        assertEquals(listOf("15m", "30m"), labels(20 * MIN))
+        assertEquals(listOf("15m", "30m", "45m", "1h"), labels(HOUR))
     }
 
     @Test
-    fun `emergency charts switch to hours when 15-minute lines would cramp`() {
-        val (top, ticks) = yTicks(2 * HOUR + 10 * MIN, quarterHour = true)
-        assertEquals(3 * HOUR, top)
-        assertEquals(listOf("1h", "2h", "3h"), ticks.map { it.label })
+    fun `over an hour and up to two ticks every 30 minutes`() {
+        assertEquals(listOf("30m", "1h", "90m"), labels(HOUR + 1))
+        assertEquals(listOf("30m", "1h", "90m", "2h"), labels(2 * HOUR))
+    }
+
+    @Test
+    fun `over two hours ticks every hour`() {
+        assertEquals(3 * HOUR, yTicks(2 * HOUR + 10 * MIN).first)
+        assertEquals(listOf("1h", "2h", "3h"), labels(2 * HOUR + 10 * MIN))
     }
 }

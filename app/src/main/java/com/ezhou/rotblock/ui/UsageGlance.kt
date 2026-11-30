@@ -176,11 +176,6 @@ class DayBarsView @JvmOverloads constructor(
             field = value
             invalidate()
         }
-    var quarterHour: Boolean = false
-        set(value) {
-            field = value
-            invalidate()
-        }
     var onDarkSurface: Boolean = true
         set(value) {
             field = value
@@ -220,7 +215,7 @@ class DayBarsView @JvmOverloads constructor(
         var maxRaw = 1L
         for (v in app) if (v > maxRaw) maxRaw = v
         for (v in overlay) if (v > maxRaw) maxRaw = v
-        val (top, ticks) = yTicks(maxRaw, quarterHour)
+        val (top, ticks) = yTicks(maxRaw)
         val slot = innerW / n
         val barW = max(2.5f * d, slot * 0.42f)
 
@@ -301,7 +296,6 @@ fun HourClocks(minutesMs: Long, onDark: Boolean, modifier: Modifier = Modifier) 
 fun DayBars(
     appMs: List<Long>,
     overlayMs: List<Long> = emptyList(),
-    quarterHour: Boolean = false,
     onDark: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -309,7 +303,6 @@ fun DayBars(
         factory = { DayBarsView(it).also { v -> v.onDarkSurface = onDark } },
         update = {
             it.onDarkSurface = onDark
-            it.quarterHour = quarterHour
             it.overlayMs = overlayMs
             it.appMs = appMs
         },
@@ -357,8 +350,7 @@ fun CompareDelta(
 }
 
 /**
- * The emergency-skips-used chart: a 30-day bar of skip minutes and how today compares. Quarter-hour
- * ticks, since a day's worth of skips is minutes, not hours. Shown wherever a skip is on offer.
+ * The emergency-skips-used chart: a 30-day bar of skip minutes and how today compares. Shown wherever a skip is on offer.
  */
 @Composable
 fun EmergencySkipsGlance(stats: DiscouragingStatsResult, onDark: Boolean, modifier: Modifier = Modifier) {
@@ -373,7 +365,6 @@ fun EmergencySkipsGlance(stats: DiscouragingStatsResult, onDark: Boolean, modifi
         Spacer(Modifier.height(6.dp))
         DayBars(
             appMs = stats.emergencyDailyMs.ifEmpty { List(STATS_DAYS) { 0L } },
-            quarterHour = true,
             onDark = onDark,
         )
         Spacer(Modifier.height(10.dp))
