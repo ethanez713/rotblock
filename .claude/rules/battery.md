@@ -93,4 +93,5 @@ Battery usage. Two numbers, both read off that dump:
   should not be.
 - **Share of drain** — the `UID` line under `Estimated power use` against `Computed drain`. The
   healthy figure is about 0.3%, most of it the screen billed while a block screen is up. The budget
-  is 1%.
+  is 0.5%, read over a window of at least 24 hours on battery — a shorter one is dominated by
+  whether a block screen happened to be up.
