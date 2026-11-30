@@ -208,7 +208,7 @@ class PauseController(
                 userReason = reason,
                 overBudget = overBudget,
                 // Same stamp as the PAUSE_STARTED below, so the pair lands in one day bucket and
-                // joins cleanly in foldEmergencyMinutes -- which also tolerates a little jitter, but
+                // joins cleanly in foldPauseMinutes -- which also tolerates a little jitter, but
                 // there is no reason to hand it any.
                 tsMs = nowMs,
             )

@@ -19,8 +19,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -176,6 +179,11 @@ class DayBarsView @JvmOverloads constructor(
             field = value
             invalidate()
         }
+    var stackMs: List<Long> = emptyList()
+        set(value) {
+            field = value
+            invalidate()
+        }
     var onDarkSurface: Boolean = true
         set(value) {
             field = value
@@ -183,6 +191,7 @@ class DayBarsView @JvmOverloads constructor(
         }
 
     private val density get() = resources.displayMetrics.density
+    private val stackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val overlayPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val appPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val todayPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -213,14 +222,16 @@ class DayBarsView @JvmOverloads constructor(
         if (innerH <= 0 || innerW <= 0) return
         val n = app.size
         var maxRaw = 1L
-        for (v in app) if (v > maxRaw) maxRaw = v
+        val stack = stackMs
+        for (i in app.indices) maxRaw = max(maxRaw, app[i] + stack.getOrElse(i) { 0L })
         for (v in overlay) if (v > maxRaw) maxRaw = v
         val (top, ticks) = yTicks(maxRaw)
         val slot = innerW / n
         val barW = max(2.5f * d, slot * 0.42f)
 
         overlayPaint.color = if (onDarkSurface) 0xFF827B6E.toInt() else 0xFFE8E2D8.toInt()
-        appPaint.color = if (onDarkSurface) 0xFFE4DFD5.toInt() else 0xFF3E3830.toInt()
+        appPaint.color = barColor(onDarkSurface)
+        stackPaint.color = stackColor(onDarkSurface)
         todayPaint.color = if (onDarkSurface) 0xFFF7F4ED.toInt() else 0xFF211D18.toInt()
         gridPale.color = if (onDarkSurface) 0xFF8A8173.toInt() else 0xFF70685B.toInt()
         gridBright.color = if (onDarkSurface) 0xB3211D18.toInt() else 0xB3FDFCF9.toInt()
@@ -242,12 +253,15 @@ class DayBarsView @JvmOverloads constructor(
                     )
                 }
             }
-            val v = app[i]
-            if (v > 0L) {
-                val paint = if (i == n - 1) todayPaint else appPaint
-                val topY = baseline - max(ht(v), 1.5f * d)
-                canvas.drawRect(x - barW * 0.38f, topY, x + barW * 0.38f, baseline, paint)
+            var segmentBottom = baseline
+            fun drawSegment(v: Long, paint: Paint) {
+                if (v <= 0L) return
+                val topY = segmentBottom - max(ht(v), 1.5f * d)
+                canvas.drawRect(x - barW * 0.38f, topY, x + barW * 0.38f, segmentBottom, paint)
+                segmentBottom = topY - d
             }
+            drawSegment(app[i], if (i == n - 1) todayPaint else appPaint)
+            drawSegment(stack.getOrElse(i) { 0L }, stackPaint)
         }
 
         for (tick in ticks) {
@@ -266,6 +280,10 @@ class DayBarsView @JvmOverloads constructor(
         canvas.drawText("today", width - padR, height - 2 * d, textPaint)
     }
 }
+
+private fun barColor(onDark: Boolean): Int = if (onDark) 0xFFE4DFD5.toInt() else 0xFF3E3830.toInt()
+
+private fun stackColor(onDark: Boolean): Int = if (onDark) MORE_RED_NIGHT else MORE_RED
 
 private fun clockFracs(minutesMs: Long): List<Float> {
     if (minutesMs <= 0L) return emptyList()
@@ -296,6 +314,7 @@ fun HourClocks(minutesMs: Long, onDark: Boolean, modifier: Modifier = Modifier) 
 fun DayBars(
     appMs: List<Long>,
     overlayMs: List<Long> = emptyList(),
+    stackMs: List<Long> = emptyList(),
     onDark: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -304,6 +323,7 @@ fun DayBars(
         update = {
             it.onDarkSurface = onDark
             it.overlayMs = overlayMs
+            it.stackMs = stackMs
             it.appMs = appMs
         },
         modifier = modifier.fillMaxWidth().height(108.dp),
@@ -349,27 +369,42 @@ fun CompareDelta(
     }
 }
 
-/**
- * The emergency-skips-used chart: a 30-day bar of skip minutes and how today compares. Shown wherever a skip is on offer.
- */
+/** Ordinary and emergency pause time over 30 days. Shown wherever a pause is being decided. */
 @Composable
-fun EmergencySkipsGlance(stats: DiscouragingStatsResult, onDark: Boolean, modifier: Modifier = Modifier) {
+fun PausesGlance(stats: DiscouragingStatsResult, onDark: Boolean, modifier: Modifier = Modifier) {
+    val today = stats.pauseTotalDailyMs.last()
+    val emergencyToday = stats.emergencyDailyMs.last()
+    val emergencyNote =
+        if (emergencyToday > 0L) " · ${formatHoursMinutes(emergencyToday)} emergency" else ""
     Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            "emergency skips · ${formatHoursMinutes(stats.emergencyDailyMs.lastOrNull() ?: 0L)} today",
+            "pauses · ${formatHoursMinutes(today)} today$emergencyNote",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontFamily = InterstitialMono,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(6.dp))
-        DayBars(
-            appMs = stats.emergencyDailyMs.ifEmpty { List(STATS_DAYS) { 0L } },
-            onDark = onDark,
-        )
+        DayBars(appMs = stats.pauseDailyMs, stackMs = stats.emergencyDailyMs, onDark = onDark)
+        PauseLegend(onDark)
         Spacer(Modifier.height(10.dp))
-        CompareDelta(stats.emergencyDailyMs.lastOrNull() ?: 0L, stats.emergencyAvg30Ms)
+        CompareDelta(today, stats.pauseAvg30Ms)
     }
+}
+
+@Composable
+private fun PauseLegend(onDark: Boolean) {
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = Color(barColor(onDark)))) { append("■ ") }
+            append("ordinary   ")
+            withStyle(SpanStyle(color = Color(stackColor(onDark)))) { append("■ ") }
+            append("emergency")
+        },
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontFamily = InterstitialMono,
+    )
 }
 
 @Composable

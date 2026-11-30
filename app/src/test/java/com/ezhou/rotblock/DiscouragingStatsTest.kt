@@ -5,7 +5,7 @@ import com.ezhou.rotblock.audit.AuditType
 import com.ezhou.rotblock.insights.STATS_DAYS
 import com.ezhou.rotblock.insights.TargetSession
 import com.ezhou.rotblock.insights.deltaMinutes
-import com.ezhou.rotblock.insights.foldEmergencyMinutes
+import com.ezhou.rotblock.insights.foldPauseMinutes
 import com.ezhou.rotblock.insights.foldStats
 import com.ezhou.rotblock.insights.formatHoursMinutes
 import com.ezhou.rotblock.insights.recentDayStarts
@@ -208,7 +208,7 @@ class DiscouragingStatsFoldTest {
     }
 }
 
-class FoldEmergencyMinutesTest {
+class FoldPauseMinutesTest {
 
     @Test
     fun `pairs a skip with the pause started at the same timestamp`() {
@@ -219,9 +219,10 @@ class FoldEmergencyMinutesTest {
             AuditEvent(tsMs = ts, type = AuditType.EMERGENCY_SKIP),
             AuditEvent(tsMs = ts, type = AuditType.PAUSE_STARTED, durationSeconds = 15 * 60),
         )
-        val days = foldEmergencyMinutes(events, dayStarts, now)
-        assertEquals(15 * 60 * 1000L, days.last())
-        assertEquals(0L, days[days.size - 2])
+        val days = foldPauseMinutes(events, dayStarts, now)
+        assertEquals(15 * 60 * 1000L, days.emergencyMs.last())
+        assertEquals(0L, days.emergencyMs[STATS_DAYS - 2])
+        assertTrue(days.ordinaryMs.all { it == 0L })
     }
 
     @Test
@@ -230,9 +231,10 @@ class FoldEmergencyMinutesTest {
         val dayStarts = makeDayStarts(now)
         val ts = dayStarts.last() + HOUR
         val events = listOf(AuditEvent(tsMs = ts, type = AuditType.EMERGENCY_SKIP))
-        val days = foldEmergencyMinutes(events, dayStarts, now)
-        assertEquals(0L, days.last())
-        assertTrue(days.all { it == 0L })
+        val days = foldPauseMinutes(events, dayStarts, now)
+        assertEquals(0L, days.emergencyMs.last())
+        assertTrue(days.emergencyMs.all { it == 0L })
+        assertTrue(days.ordinaryMs.all { it == 0L })
     }
 
     @Test
@@ -243,8 +245,9 @@ class FoldEmergencyMinutesTest {
         val events = listOf(
             AuditEvent(tsMs = ts, type = AuditType.PAUSE_STARTED, durationSeconds = 15 * 60),
         )
-        val days = foldEmergencyMinutes(events, dayStarts, now)
-        assertEquals(0L, days.last())
+        val days = foldPauseMinutes(events, dayStarts, now)
+        assertEquals(0L, days.emergencyMs.last())
+        assertEquals(15 * MIN, days.ordinaryMs.last())
     }
 
     @Test
@@ -256,8 +259,9 @@ class FoldEmergencyMinutesTest {
             AuditEvent(tsMs = ts, type = AuditType.EMERGENCY_SKIP),
             AuditEvent(tsMs = ts, type = AuditType.PAUSE_STARTED, durationSeconds = null),
         )
-        val days = foldEmergencyMinutes(events, dayStarts, now)
-        assertEquals(0L, days.last())
+        val days = foldPauseMinutes(events, dayStarts, now)
+        assertEquals(0L, days.emergencyMs.last())
+        assertEquals(0L, days.ordinaryMs.last())
     }
 
     @Test
@@ -269,8 +273,9 @@ class FoldEmergencyMinutesTest {
             AuditEvent(tsMs = ts, type = AuditType.EMERGENCY_SKIP),
             AuditEvent(tsMs = ts + 1, type = AuditType.PAUSE_STARTED, durationSeconds = 15 * 60),
         )
-        val days = foldEmergencyMinutes(events, dayStarts, now)
-        assertEquals(15 * 60 * 1000L, days.last())
+        val days = foldPauseMinutes(events, dayStarts, now)
+        assertEquals(15 * 60 * 1000L, days.emergencyMs.last())
+        assertEquals(0L, days.ordinaryMs.last())
     }
 
     @Test
@@ -282,8 +287,9 @@ class FoldEmergencyMinutesTest {
             AuditEvent(tsMs = skipTs, type = AuditType.EMERGENCY_SKIP),
             AuditEvent(tsMs = skipTs + 10_000L, type = AuditType.PAUSE_STARTED, durationSeconds = 15 * 60),
         )
-        val days = foldEmergencyMinutes(events, dayStarts, now)
-        assertTrue("a pause 10s away is a separate action, not this skip's", days.all { it == 0L })
+        val days = foldPauseMinutes(events, dayStarts, now)
+        assertTrue("a pause 10s away is a separate action, not this skip's", days.emergencyMs.all { it == 0L })
+        assertEquals(15 * MIN, days.ordinaryMs.last())
     }
 
     @Test
@@ -297,8 +303,29 @@ class FoldEmergencyMinutesTest {
             AuditEvent(tsMs = base + 500, type = AuditType.EMERGENCY_SKIP),
             AuditEvent(tsMs = base + 501, type = AuditType.PAUSE_STARTED, durationSeconds = 5 * 60),
         )
-        val days = foldEmergencyMinutes(events, dayStarts, now)
-        assertEquals(15 * 60 * 1000L, days.last())
+        val days = foldPauseMinutes(events, dayStarts, now)
+        assertEquals(15 * 60 * 1000L, days.emergencyMs.last())
+        assertEquals(0L, days.ordinaryMs.last())
+    }
+
+    @Test
+    fun `ordinary and emergency pauses on different days stay in their own series and day`() {
+        val now = at(31, 12)
+        val dayStarts = makeDayStarts(now)
+        val yesterday = dayStarts[STATS_DAYS - 2] + HOUR
+        val today = dayStarts.last() + HOUR
+        val events = listOf(
+            AuditEvent(tsMs = yesterday, type = AuditType.PAUSE_STARTED, durationSeconds = 30 * 60),
+            AuditEvent(tsMs = today, type = AuditType.EMERGENCY_SKIP),
+            AuditEvent(tsMs = today, type = AuditType.PAUSE_STARTED, durationSeconds = 5 * 60),
+        )
+        val days = foldPauseMinutes(events, dayStarts, now)
+        assertEquals(30 * MIN, days.ordinaryMs[STATS_DAYS - 2])
+        assertEquals(0L, days.ordinaryMs.last())
+        assertEquals(5 * MIN, days.emergencyMs.last())
+        val stats = foldStats(null, emptySet(), emptyList(), dayStarts, now, days)
+        assertTrue(stats.hasPauseHistory)
+        assertEquals(35 * MIN / STATS_DAYS, stats.pauseAvg30Ms)
     }
 }
 

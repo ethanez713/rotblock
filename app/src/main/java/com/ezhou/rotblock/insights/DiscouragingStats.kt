@@ -19,6 +19,7 @@ const val STATS_DAYS = 30
 data class DiscouragingStatsResult(
     val thisTargetDailyMs: List<Long> = List(STATS_DAYS) { 0L },
     val allBlockedDailyMs: List<Long> = List(STATS_DAYS) { 0L },
+    val pauseDailyMs: List<Long> = List(STATS_DAYS) { 0L },
     val emergencyDailyMs: List<Long> = List(STATS_DAYS) { 0L },
     val hasTarget: Boolean = false,
 ) {
@@ -26,12 +27,19 @@ data class DiscouragingStatsResult(
     val allBlockedToday: Long get() = allBlockedDailyMs.lastOrNull() ?: 0L
     val thisTargetAvg30Ms: Long get() = mean(thisTargetDailyMs)
     val allBlockedAvg30Ms: Long get() = mean(allBlockedDailyMs)
-    val emergencyAvg30Ms: Long get() = mean(emergencyDailyMs)
+    val pauseTotalDailyMs: List<Long> get() = pauseDailyMs.zip(emergencyDailyMs, Long::plus)
+    val pauseAvg30Ms: Long get() = mean(pauseTotalDailyMs)
     val hasHistory: Boolean
         get() = allBlockedDailyMs.any { it > 0 } || thisTargetDailyMs.any { it > 0 }
-    val hasEmergencyHistory: Boolean
-        get() = emergencyDailyMs.any { it > 0 }
+    val hasPauseHistory: Boolean
+        get() = pauseTotalDailyMs.any { it > 0 }
 }
+
+/** Granted pause time per day, oldest-first, split by whether the cooldown was skipped. */
+data class PauseDaily(
+    val ordinaryMs: List<Long> = List(STATS_DAYS) { 0L },
+    val emergencyMs: List<Long> = List(STATS_DAYS) { 0L },
+)
 
 private fun mean(xs: List<Long>): Long = if (xs.isEmpty()) 0L else xs.sum() / xs.size
 
@@ -49,7 +57,7 @@ fun foldStats(
     sessions: List<TargetSession>,
     dayStarts: List<Long>,
     nowMs: Long,
-    emergencyDailyMs: List<Long> = List(dayStarts.size) { 0L },
+    pauses: PauseDaily = PauseDaily(),
 ): DiscouragingStatsResult {
     require(dayStarts.size == STATS_DAYS)
     val buckets = bucketByDay(sessions, dayStarts, nowMs)
@@ -61,11 +69,11 @@ fun foldStats(
         for ((id, ms) in b.perTarget) if (id in blockedTargetIds) sum += ms
         sum
     }
-    val emergency = if (emergencyDailyMs.size == STATS_DAYS) emergencyDailyMs else List(STATS_DAYS) { 0L }
     return DiscouragingStatsResult(
         thisTargetDailyMs = targetDaily,
         allBlockedDailyMs = allDaily,
-        emergencyDailyMs = emergency,
+        pauseDailyMs = pauses.ordinaryMs,
+        emergencyDailyMs = pauses.emergencyMs,
         hasTarget = targetId != null,
     )
 }
@@ -78,25 +86,31 @@ fun foldStats(
 private const val EMERGENCY_JOIN_WINDOW_MS = 2_000L
 
 /**
- * Minutes of emergency skip per day, oldest-first.
+ * Pause time per day. A pause counts as emergency time if a skip claims it, and as ordinary
+ * otherwise.
  *
  * An emergency skip writes two audit rows in one call: [AuditType.EMERGENCY_SKIP] and the
  * [AuditType.PAUSE_STARTED] it unlocks, and only the pause row carries the duration. Each skip
  * claims the nearest unclaimed pause within [EMERGENCY_JOIN_WINDOW_MS] rather than one at an exact
  * matching instant, so a millisecond of jitter between the two writes cannot drop the skip. Each
- * pause is claimed at most once, so an unpaired skip contributes nothing rather than borrowing an
- * ordinary pause's length. The duration lands in the day of the skip.
+ * pause is claimed at most once, so an unpaired skip contributes nothing rather than borrowing a
+ * distant pause's length. A claimed pause lands in the day of the skip.
  */
-fun foldEmergencyMinutes(
+fun foldPauseMinutes(
     events: List<AuditEvent>,
     dayStarts: List<Long>,
     nowMs: Long,
-): List<Long> {
+): PauseDaily {
     require(dayStarts.size == STATS_DAYS)
     val skips = events.filter { it.type == AuditType.EMERGENCY_SKIP }.sortedBy { it.tsMs }
     val pauses = events.filter { it.type == AuditType.PAUSE_STARTED }.sortedBy { it.tsMs }
     val claimed = BooleanArray(pauses.size)
-    val perDay = LongArray(dayStarts.size)
+    val ordinary = LongArray(dayStarts.size)
+    val emergency = LongArray(dayStarts.size)
+    fun LongArray.charge(tsMs: Long, pause: AuditEvent) {
+        val day = dayIndexOf(tsMs, dayStarts, nowMs)
+        if (day >= 0) this[day] += (pause.durationSeconds ?: 0) * 1000L
+    }
     for (skip in skips) {
         var bestIdx = -1
         var bestGap = Long.MAX_VALUE
@@ -110,10 +124,12 @@ fun foldEmergencyMinutes(
         }
         if (bestIdx < 0) continue
         claimed[bestIdx] = true
-        val day = dayIndexOf(skip.tsMs, dayStarts, nowMs)
-        if (day >= 0) perDay[day] += (pauses[bestIdx].durationSeconds ?: 0) * 1000L
+        emergency.charge(skip.tsMs, pauses[bestIdx])
     }
-    return perDay.toList()
+    for (i in pauses.indices) {
+        if (!claimed[i]) ordinary.charge(pauses[i].tsMs, pauses[i])
+    }
+    return PauseDaily(ordinary.toList(), emergency.toList())
 }
 
 /** Which day bucket [tsMs] falls in, or -1 if it is before the first day or after [nowMs]. */
@@ -126,7 +142,7 @@ private fun dayIndexOf(tsMs: Long, dayStarts: List<Long>, nowMs: Long): Int {
 }
 
 /**
- * Reads sessions, the enabled-policy target set, and emergency skips, then runs [foldStats].
+ * Reads sessions, the enabled-policy target set, and pauses, then runs [foldStats].
  *
  * Single source of truth used by the pause-request screen, the friction countdown and the
  * block overlay, so they cannot disagree on the numbers.
@@ -146,8 +162,8 @@ suspend fun loadDiscouragingStats(
         .filter { it.enabled }
         .flatMap { it.chargedTargets }
         .toSet()
-    val emergency = foldEmergencyMinutes(auditDao.since(dayStarts.first()), dayStarts, nowMs)
-    return foldStats(targetId, blockedTargetIds, sessions, dayStarts, nowMs, emergency)
+    val pauses = foldPauseMinutes(auditDao.since(dayStarts.first()), dayStarts, nowMs)
+    return foldStats(targetId, blockedTargetIds, sessions, dayStarts, nowMs, pauses)
 }
 
 /** Minute-resolution delta of today against the 30-day mean, for the large more/less line. */

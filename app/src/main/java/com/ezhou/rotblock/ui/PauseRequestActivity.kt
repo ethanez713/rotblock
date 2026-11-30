@@ -55,7 +55,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.ezhou.rotblock.insights.DiscouragingStatsResult
-import com.ezhou.rotblock.insights.STATS_DAYS
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -335,9 +334,9 @@ private fun ChooseStep(
     )
 
     val stats = discouragingStats
-    if (stats != null && stats.hasEmergencyHistory) {
+    if (stats != null && stats.hasPauseHistory) {
         Spacer(Modifier.height(18.dp))
-        EmergencySkipsGlance(stats = stats, onDark = isSystemInDarkTheme())
+        PausesGlance(stats = stats, onDark = isSystemInDarkTheme())
     }
 
     Spacer(Modifier.height(28.dp))
@@ -479,16 +478,7 @@ private fun EmergencyStep(
     }
 
     Spacer(Modifier.height(16.dp))
-    DayBars(
-        appMs = stats?.emergencyDailyMs?.ifEmpty { List(STATS_DAYS) { 0L } }
-            ?: List(STATS_DAYS) { 0L },
-        onDark = isSystemInDarkTheme(),
-    )
-    Spacer(Modifier.height(10.dp))
-    CompareDelta(
-        stats?.emergencyDailyMs?.lastOrNull() ?: 0L,
-        stats?.emergencyAvg30Ms ?: 0L,
-    )
+    PausesGlance(stats = stats ?: DiscouragingStatsResult(), onDark = isSystemInDarkTheme())
 
     Spacer(Modifier.height(16.dp))
     OutlinedTextField(
