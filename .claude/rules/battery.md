@@ -59,7 +59,9 @@ Ground rules, which are mostly about what is absent:
   `WorkoutListener` is a second always-bound service and does not breach this. It never wakes the
   phone: the framework delivers a callback when a notification is posted or removed, which is
   something already happening for its own reasons, exactly as accessibility events are. It polls
-  nothing, arms nothing, and holds no state that has to be refreshed.
+  nothing, arms nothing, and holds no state that has to be refreshed. Its manifest entry filters
+  delivery to ongoing notifications, the only kind that can mark a workout; without that filter
+  every notification on the phone crosses into this process to be thrown away.
 
   The ticker may now run with **no target held**, which is new. A workout greys an app no rule
   covers, so the cap lapsing and a reminder falling due both change what is on screen while nothing
@@ -80,4 +82,15 @@ Ground rules, which are mostly about what is absent:
 - No network permission, so no radio wakeups at all.
 
 Audit it on device with `adb shell dumpsys batterystats --charged com.ezhou.rotblock` and Settings →
-Battery usage. The number to watch is background CPU time with the screen off; it should be zero.
+Battery usage. Two numbers, both read off that dump:
+
+- **Screen-off CPU** — the sum of `Total screen-off cpu time per freq` (milliseconds) over
+  `Time on battery screen off`. It cannot be zero: both bound services still receive callbacks with
+  the screen off, from the always-on display and from notifications. What must be zero is anything
+  of ours that runs *on its own* then — a ticker, a tree read, a repeating callback. The healthy
+  figure is about 1.5 s of CPU per screen-off hour (13.7 s over 8.5 h on the reference phone with
+  four accessibility services enabled); several times that means something is running that
+  should not be.
+- **Share of drain** — the `UID` line under `Estimated power use` against `Computed drain`. The
+  healthy figure is about 0.3%, most of it the screen billed while a block screen is up. The budget
+  is 1%.

@@ -158,6 +158,11 @@
           channel. Nothing from a notification is persisted, logged, or included in a diagnostic
           capture. The app has no INTERNET permission, so egress of any of it is structurally
           impossible rather than merely avoided.
+
+          default_filter_types narrows by notification type, the only scoping the framework
+          offers: a workout is only ever recognised by FLAG_ONGOING_EVENT, so every other type
+          would be an IPC delivered to be discarded. A notification that stops being ongoing
+          arrives as a removal, which already triggers a re-scan.
         -->
         <service
             android:name=".workout.WorkoutListener"
@@ -167,6 +172,9 @@
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
+            <meta-data
+                android:name="android.service.notification.default_filter_types"
+                android:value="ongoing" />
         </service>
     </application>
 </manifest>
