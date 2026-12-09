@@ -269,6 +269,57 @@ fun shouldAdoptActiveWindow(
     return readPackage != believedNow
 }
 
+/** What to do with a window-state change whose package is not the one believed in front. */
+enum class WindowStateRoute { ADOPT, VERIFY, IGNORE }
+
+/**
+ * How a window-state change for some package other than the one believed in front is handled.
+ *
+ * An activity is the app switch and is adopted at once. Any other class is a window claiming
+ * that package, which is weaker. Measured on device: a swipe home adopted the launcher, and
+ * ~1.4s later YouTube -- its activity already stopped -- emitted a `FrameLayout` change. YouTube
+ * has a policy, so the claim was honoured and the countdown appeared over the launcher. Leaving
+ * YouTube for Messages arrived as a Messages `FrameLayout` too, and that one was dropped, so
+ * YouTube kept charging until the settle a second later.
+ *
+ * A non-activity is verified against the active window when the event package or the current one
+ * is relevant -- a policy covers its app target, or it is a browser or feed app. Both irrelevant
+ * is a passing toast and stays ignored.
+ */
+fun windowStateRoute(
+    isActivity: Boolean,
+    eventRelevant: Boolean,
+    currentRelevant: Boolean,
+): WindowStateRoute = when {
+    isActivity -> WindowStateRoute.ADOPT
+    eventRelevant || currentRelevant -> WindowStateRoute.VERIFY
+    else -> WindowStateRoute.IGNORE
+}
+
+/**
+ * The package a [WindowStateRoute.VERIFY] read should adopt, or null to leave the foreground.
+ *
+ * The active window is the evidence: adopt it when it differs from [believedNow]. An unreadable
+ * window -- null, or a package in [ignoredPackages] -- adopts [eventPackage] only when that event
+ * is relevant, because a missed blocked app is the fail-open and a stray window from anywhere
+ * else must keep the block that is already up. A belief that moved while the read was in flight
+ * ([believedNow] differing from [believedAtRequest]) is a real event and outranks the read, the
+ * same precedence as [shouldAdoptActiveWindow].
+ */
+fun windowStateVerdict(
+    eventPackage: String,
+    eventRelevant: Boolean,
+    readPackage: String?,
+    believedAtRequest: String?,
+    believedNow: String?,
+    ignoredPackages: Set<String> = emptySet(),
+): String? {
+    if (believedNow != believedAtRequest) return null
+    val window = readPackage?.takeUnless { it in ignoredPackages }
+        ?: return eventPackage.takeIf { eventRelevant && it != believedNow }
+    return window.takeIf { it != believedNow }
+}
+
 /**
  * Whether a held target with a dead ticker should be re-evaluated off an accessibility event.
  *

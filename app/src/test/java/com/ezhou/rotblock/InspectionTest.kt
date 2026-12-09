@@ -7,11 +7,15 @@ import com.ezhou.rotblock.service.Inspected
 import com.ezhou.rotblock.service.canDumpWindow
 import com.ezhou.rotblock.service.classifyInspection
 import com.ezhou.rotblock.service.dumpStatus
+import com.ezhou.rotblock.service.WindowStateRoute
 import com.ezhou.rotblock.service.shouldAdoptActiveWindow
 import com.ezhou.rotblock.service.shouldRearmFromEvent
 import com.ezhou.rotblock.service.shouldRecheckForeground
+import com.ezhou.rotblock.service.windowStateRoute
+import com.ezhou.rotblock.service.windowStateVerdict
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,6 +32,8 @@ class InspectionTest {
     private val sbrowser = "com.sec.android.app.sbrowser"
     private val matchers = listOf("reddit.com", "youtube.com/shorts")
     private val launcher = "com.sec.android.app.launcher"
+    private val youtube = "com.google.android.youtube"
+    private val messages = "com.samsung.android.messaging"
 
     @Test
     fun `a matching url resolves to the website target`() {
@@ -592,6 +598,154 @@ class InspectionTest {
                 believedAtRequest = null,
                 believedNow = "com.game",
             )
+        )
+    }
+
+    // windowStateRoute: a non-activity window-state change is not an app switch. Measured on
+    // device, YouTube's FrameLayout re-claimed the launcher ~1.4s after a swipe home, and a
+    // Messages FrameLayout on the way out was ignored so YouTube kept charging until the settle.
+
+    @Test
+    fun `an activity class is adopted immediately`() {
+        // Relevant current would send a non-activity to verify. An activity is the switch itself.
+        assertEquals(
+            WindowStateRoute.ADOPT,
+            windowStateRoute(isActivity = true, eventRelevant = false, currentRelevant = true),
+        )
+    }
+
+    @Test
+    fun `a non-activity event from a relevant package is verified`() {
+        assertEquals(
+            WindowStateRoute.VERIFY,
+            windowStateRoute(isActivity = false, eventRelevant = true, currentRelevant = false),
+        )
+    }
+
+    @Test
+    fun `a non-activity event is verified when the package in front is relevant`() {
+        // Messages has no policy. The YouTube rule still in front is why the event is worth a read.
+        assertEquals(
+            WindowStateRoute.VERIFY,
+            windowStateRoute(isActivity = false, eventRelevant = false, currentRelevant = true),
+        )
+    }
+
+    @Test
+    fun `a non-activity event is ignored when neither package is relevant`() {
+        assertEquals(
+            WindowStateRoute.IGNORE,
+            windowStateRoute(isActivity = false, eventRelevant = false, currentRelevant = false),
+        )
+    }
+
+    @Test
+    fun `a phantom event is dropped when the active window is still the current package`() {
+        assertNull(
+            windowStateVerdict(
+                eventPackage = youtube,
+                eventRelevant = true,
+                readPackage = launcher,
+                believedAtRequest = launcher,
+                believedNow = launcher,
+            ),
+        )
+    }
+
+    @Test
+    fun `a read that names the event package adopts it`() {
+        assertEquals(
+            youtube,
+            windowStateVerdict(
+                eventPackage = youtube,
+                eventRelevant = true,
+                readPackage = youtube,
+                believedAtRequest = launcher,
+                believedNow = launcher,
+            ),
+        )
+    }
+
+    @Test
+    fun `an unreadable window adopts a relevant event`() {
+        assertEquals(
+            youtube,
+            windowStateVerdict(
+                eventPackage = youtube,
+                eventRelevant = true,
+                readPackage = null,
+                believedAtRequest = launcher,
+                believedNow = launcher,
+            ),
+        )
+    }
+
+    @Test
+    fun `an ignored package is unreadable, so a relevant event is what gets adopted`() {
+        assertEquals(
+            youtube,
+            windowStateVerdict(
+                eventPackage = youtube,
+                eventRelevant = true,
+                readPackage = ASSUMED_SHADE_PACKAGE,
+                believedAtRequest = launcher,
+                believedNow = launcher,
+                ignoredPackages = setOf(ASSUMED_SHADE_PACKAGE),
+            ),
+        )
+    }
+
+    @Test
+    fun `an unreadable window drops an irrelevant event`() {
+        assertNull(
+            windowStateVerdict(
+                eventPackage = messages,
+                eventRelevant = false,
+                readPackage = null,
+                believedAtRequest = youtube,
+                believedNow = youtube,
+            ),
+        )
+    }
+
+    @Test
+    fun `a foreground that moved while the read was in flight wins`() {
+        assertNull(
+            windowStateVerdict(
+                eventPackage = youtube,
+                eventRelevant = true,
+                readPackage = youtube,
+                believedAtRequest = launcher,
+                believedNow = messages,
+            ),
+        )
+    }
+
+    @Test
+    fun `leaving a blocked app adopts the package the active window names`() {
+        assertEquals(
+            messages,
+            windowStateVerdict(
+                eventPackage = messages,
+                eventRelevant = false,
+                readPackage = messages,
+                believedAtRequest = youtube,
+                believedNow = youtube,
+            ),
+        )
+    }
+
+    @Test
+    fun `the active window is adopted when it is neither the event nor the current package`() {
+        assertEquals(
+            messages,
+            windowStateVerdict(
+                eventPackage = youtube,
+                eventRelevant = true,
+                readPackage = messages,
+                believedAtRequest = launcher,
+                believedNow = launcher,
+            ),
         )
     }
 

@@ -251,6 +251,7 @@ class RotblockAccessibilityService : AccessibilityService() {
     private var reseedJob: Job? = null
     private var foregroundRecheckJob: Job? = null
     private var foregroundConfirmJob: Job? = null
+    private var foregroundVerifyJob: Job? = null
 
     /** Callback thread. Last time [requestForegroundRecheck] fired, for its own throttle. */
     private var lastForegroundRecheckAtMs = 0L
@@ -661,10 +662,18 @@ class RotblockAccessibilityService : AccessibilityService() {
                     // event that was coalesced away may have been the app switch itself.
                     scheduleForegroundSettle()
                     if (pkg != currentPackage) {
-                        if (isForegroundChange(pkg, event.className?.toString())) {
-                            onForegroundChanged(pkg, System.currentTimeMillis())
-                        } else {
-                            trace("  WSC ignored: not a foreground change")
+                        val eventRelevant = isRelevantPackage(pkg)
+                        val route = windowStateRoute(
+                            isActivity = isActivity(pkg, event.className?.toString()),
+                            eventRelevant = eventRelevant,
+                            currentRelevant = isRelevantPackage(currentPackage),
+                        )
+                        trace("  WSC route=$route")
+                        when (route) {
+                            WindowStateRoute.ADOPT ->
+                                onForegroundChanged(pkg, System.currentTimeMillis())
+                            WindowStateRoute.VERIFY -> verifyWindowState(pkg, eventRelevant)
+                            WindowStateRoute.IGNORE -> Unit
                         }
                     } else {
                         pageInspector.requestInspect(pkg)
@@ -720,26 +729,22 @@ class RotblockAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Whether a window-state change from [pkg] really means "you are now using that app".
+     * A package a rule can see: its app target is covered, or it is a browser or feed app.
+     * Null is neither, so an unknown foreground does not make a stray window worth a read.
+     */
+    private fun isRelevantPackage(pkg: String?): Boolean =
+        pkg != null && (policiesCovering.containsKey(appTargetFor(pkg)) || pkg in inspectablePackages)
+
+    /**
+     * Whether a content-change event from [pkg] may establish or recheck the foreground.
      *
-     * `TYPE_WINDOW_STATE_CHANGED` fires for far more than app switches: toasts, dialogs, heads-up
-     * notifications, and — found the hard way on device — the system's own "rotblock is
-     * displaying over other apps" notification, which is posted by package `android`. Treating
-     * that as a foreground change made the newly-shown block screen vanish about two seconds
-     * after it appeared, because `android` has no policy and so cleared the target.
-     *
-     * The test is deliberately asymmetric, and the asymmetry is the point:
-     *
-     * - A package that **has a policy** is always honoured, whatever kind of window it is. Missing
-     *   a blocked app is a fail-open, and nothing here may risk that.
-     * - A package with **no policy** only clears the current target if the window is a genuine
-     *   activity. That is what stops a passing toast from cancelling a block.
-     *
-     * So a mistake in either direction leaves blocking on rather than off.
+     * Called with a null [className] from that path, so a package qualifies only through
+     * [isRelevantPackage]. A toast does not, and treating one as the foreground is what dismissed
+     * a block screen on device. A window-state change is decided by [windowStateRoute]: a policy
+     * package's non-activity window is verified, not taken on its own.
      */
     private fun isForegroundChange(pkg: String, className: String?): Boolean {
-        if (policiesCovering.containsKey(appTargetFor(pkg))) return true
-        if (pkg in inspectablePackages) return true
+        if (isRelevantPackage(pkg)) return true
         return isActivity(pkg, className)
     }
 
@@ -750,8 +755,9 @@ class RotblockAccessibilityService : AccessibilityService() {
      * under scoped package visibility. That is the safe direction and mostly the desired one: what
      * the `<queries>` declaration makes visible is everything with a launcher icon, so real apps
      * still resolve, while `android`'s toast and overlay-warning windows — the ones that used to
-     * cancel a block by looking like an app switch — no longer resolve at all. A package with a
-     * policy never reaches here; [isForegroundChange] honours those first, whatever they are.
+     * cancel a block by looking like an app switch — no longer resolve at all. A policy package
+     * reaches here too: its `FrameLayout` does not resolve, which is what sends that window to
+     * [windowStateRoute] instead of adopting it.
      */
     private fun isActivity(pkg: String, className: String?): Boolean {
         if (className.isNullOrEmpty()) return false
@@ -993,7 +999,7 @@ class RotblockAccessibilityService : AccessibilityService() {
         if (foregroundRecheckJob?.isActive == true) return
         lastForegroundRecheckAtMs = System.currentTimeMillis()
         foregroundRecheckJob = scope.launch {
-            val rootPkg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+            val rootPkg = readActiveWindowPackageOnce()
             if (rootPkg != pkg) return@launch
             withContext(Dispatchers.Main) {
                 guard("foregroundRecheck") {
@@ -1003,6 +1009,36 @@ class RotblockAccessibilityService : AccessibilityService() {
                     trace("foreground recheck confirmed $pkg over stale $currentPackage")
                     EnforcementStatus.note("foreground recheck: $currentPackage was stale, corrected to $pkg")
                     onForegroundChanged(pkg, System.currentTimeMillis())
+                }
+            }
+        }
+    }
+
+    /**
+     * One active-window read for a [WindowStateRoute.VERIFY].
+     *
+     * A newer event cancels the read in flight. That read is about a window the new event has
+     * already replaced, and letting it finish would adopt a package the user has left.
+     */
+    private fun verifyWindowState(eventPackage: String, eventRelevant: Boolean) {
+        foregroundVerifyJob?.cancel()
+        val believedAtRequest = currentPackage
+        foregroundVerifyJob = scope.launch {
+            val read = readActiveWindowPackageOnce()
+            withContext(Dispatchers.Main) {
+                guard("verifyWindowState") {
+                    val adopt = windowStateVerdict(
+                        eventPackage = eventPackage,
+                        eventRelevant = eventRelevant,
+                        readPackage = read,
+                        believedAtRequest = believedAtRequest,
+                        believedNow = currentPackage,
+                        ignoredPackages = ignoredPackages,
+                    )
+                    trace("  WSC verify event=$eventPackage read=$read -> ${adopt ?: "none"}")
+                    if (adopt == null) return@guard
+                    EnforcementStatus.note("WSC verify: $currentPackage was stale, corrected to $adopt")
+                    onForegroundChanged(adopt, System.currentTimeMillis())
                 }
             }
         }
@@ -1052,12 +1088,22 @@ class RotblockAccessibilityService : AccessibilityService() {
      */
     private suspend fun readActiveWindowPackage(attempts: Int = SEED_ATTEMPTS): String? {
         repeat(attempts) {
-            val pkg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+            val pkg = readActiveWindowPackageOnce()
             if (pkg != null && pkg !in ignoredPackages) return pkg
             delay(SEED_RETRY_MS)
         }
         return null
     }
+
+    /**
+     * One `rootInActiveWindow` read, packages in [ignoredPackages] included.
+     *
+     * [readActiveWindowPackage] retries because its callers arrive before the window exists, and a
+     * miss there waits [SEED_RETRY_MS]. A window-state verify cannot wait: the event has already
+     * happened, and delaying on a shade or a keyboard would adopt half a second late.
+     */
+    private fun readActiveWindowPackageOnce(): String? =
+        runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
 
     /**
      * Confirms [currentPackage] against the screen when no event is going to: after an unlock, and
@@ -1485,6 +1531,7 @@ class RotblockAccessibilityService : AccessibilityService() {
         reseedJob?.cancel()
         foregroundRecheckJob?.cancel()
         foregroundConfirmJob?.cancel()
+        foregroundVerifyJob?.cancel()
     }
 
 
