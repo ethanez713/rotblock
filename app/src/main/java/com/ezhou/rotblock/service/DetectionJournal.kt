@@ -112,7 +112,7 @@ class DetectionJournal(
                 " pkg=${snapshot.currentPackage}" +
                 " gate=${Interstitial.currentDepth}" +
                 " friction=${frictionServedFor()}" +
-                " lastRead=${snapshot.lastRead}" +
+                " lastRead=${snapshot.lastReadOutcome}" +
                 " before: $preceding",
         )
     }

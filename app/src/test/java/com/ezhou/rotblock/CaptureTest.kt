@@ -47,6 +47,7 @@ class CaptureTest {
             interstitialShowing = false,
             lastReadAtMs = 1_700_000_000_000L,
             lastRead = "sbrowser bar=\"reddit.com\" -> web:reddit.com",
+            lastReadOutcome = "sbrowser -> web:reddit.com",
             trail = listOf(
                 EnforcementStatus.Entry(1_699_999_999_000L, "web:reddit.com: charging", 3),
             ),

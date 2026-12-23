@@ -1,6 +1,7 @@
 package com.ezhou.rotblock.service
 
 import com.ezhou.rotblock.browser.SearchEngines
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * How long a bar read that said "this is a search engine" keeps the link fallback switched off.
@@ -39,7 +40,7 @@ private const val SEARCH_PAGE_TRUST_MS = 2 * 60 * 1000L
  */
 class VisitMemory {
 
-    private val byPackage = HashMap<String, String>()
+    private val byPackage = ConcurrentHashMap<String, String>()
 
     /** A read established [targetId] inside [pkg]. */
     fun remember(pkg: String, targetId: String) {
@@ -68,10 +69,8 @@ class VisitMemory {
 /**
  * Which packages a bar read recently found sitting on a search engine.
  *
- * Kept apart from [VisitMemory], and not merged into it, because of who touches it: [VisitMemory]
- * is written from the main thread as targets change, this is written from the inspector coroutine
- * as reads land. Two plain HashMaps on two threads is a data race with no symptom until it is a
- * crash, and a crash here is a silently unblocked phone.
+ * Written from the inspector coroutine as reads land and copied from the main thread for a
+ * capture, hence the concurrent map: a crash here is a silently unblocked phone.
  *
  * What it is for: a positive identification switches the link fallback off. Once the bar has said
  * "you are on google.com", the page's links are not evidence about anything -- they are the results
@@ -81,7 +80,7 @@ class VisitMemory {
  */
 class SearchPageMemory {
 
-    private val since = HashMap<String, Long>()
+    private val since = ConcurrentHashMap<String, Long>()
 
     /**
      * A bar read found [pkg] showing [host]. Only a bar may call this: a guess about the page must

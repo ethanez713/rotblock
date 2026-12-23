@@ -345,7 +345,8 @@ class PageInspector(
                 // The one state with no other symptom: the links agreed, and nothing acted on it
                 // yet because the previous scan did not agree with this one. The very next matching
                 // scan, a few seconds away, is what turns this into an acquisition.
-                EnforcementStatus.note("read $pkg: links agree on $linkConsensusHost, awaiting a second scan")
+                val rule = WebMatcher.mostSpecific(WebMatcher.ParsedUrl(linkConsensusHost, ""), websiteMatchers())
+                EnforcementStatus.note("read $pkg: links agree on ${rule ?: "a site no rule covers"}, awaiting a second scan")
             }
             val linkHost = corroboratedHost?.let { WebMatcher.ParsedUrl(host = it, path = "") }
 

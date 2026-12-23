@@ -1,5 +1,7 @@
 package com.ezhou.rotblock.browser
 
+import java.util.concurrent.ConcurrentHashMap
+
 /**
  * Requires two consecutive, agreeing [LinkConsensus] verdicts before a target may be *acquired*
  * from them.
@@ -19,7 +21,8 @@ class LinkCorroboration(private val freshMs: Long = 30_000L) {
 
     private data class Pending(val host: String, val atMs: Long)
 
-    private val pendingByPackage = HashMap<String, Pending>()
+    /** Offered from the inspector coroutine, copied from the main thread for a capture. */
+    private val pendingByPackage = ConcurrentHashMap<String, Pending>()
 
     /**
      * Returns [host] only when the previous offer for [pkg] named the same host within [freshMs].

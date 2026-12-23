@@ -34,6 +34,8 @@ object EnforcementStatus {
         val interstitialShowing: Boolean,
         val lastReadAtMs: Long,
         val lastRead: String?,
+        /** [lastRead] without the address, for a record that outlives the process. */
+        val lastReadOutcome: String?,
         /**
          * What the node reads have cost, since this instance connected.
          *
@@ -59,6 +61,7 @@ object EnforcementStatus {
     @Volatile private var interstitialShowing: Boolean = false
     @Volatile private var lastReadAtMs: Long = 0L
     @Volatile private var lastRead: String? = null
+    @Volatile private var lastReadOutcome: String? = null
     @Volatile private var readCount: Int = 0
     @Volatile private var readTotalMs: Long = 0L
     @Volatile private var readMaxMs: Long = 0L
@@ -102,9 +105,8 @@ object EnforcementStatus {
         readCount++
         readTotalMs += durationMs
         if (durationMs > readMaxMs) readMaxMs = durationMs
-        lastRead = buildString {
-            append(pkg.substringAfterLast('.'))
-            if (url != null) append(" bar=\"$url\"")
+        val app = pkg.substringAfterLast('.')
+        val outcome = buildString {
             if (feedKey != null) append(" feed=$feedKey")
             // Distinguishes "the bar was gone and the page's links identified it" from a normal
             // read, which is the difference between the two ways a website target gets acquired.
@@ -127,12 +129,15 @@ object EnforcementStatus {
             // the end of the Right now panel.
             if (durationMs > 0) append(" took=${durationMs}ms")
         }
+        lastRead = app + (if (url != null) " bar=\"$url\"" else "") + outcome
+        lastReadOutcome = app + outcome
     }
 
     /**
-     * Adds a line to the trail, collapsing an immediate repeat into a count.
+     * Adds a line to the trail. Never name a host no rule covers here: a storm copies these lines
+     * into the audit log, which keeps no such host.
      *
-     * Without the collapse a steady state -- one line a second saying the same thing -- would push
+     * An immediate repeat is collapsed into a count. Without that, a steady state -- one line a second saying the same thing -- would push
      * the transition that actually explains something off the end within half a minute.
      */
     fun note(text: String) {
@@ -155,6 +160,7 @@ object EnforcementStatus {
         interstitialShowing = interstitialShowing,
         lastReadAtMs = lastReadAtMs,
         lastRead = lastRead,
+        lastReadOutcome = lastReadOutcome,
         readCount = readCount,
         readTotalMs = readTotalMs,
         readMaxMs = readMaxMs,
