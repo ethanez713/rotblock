@@ -2,6 +2,7 @@ package com.ezhou.rotblock
 
 import android.app.Application
 import android.content.Context
+import android.util.Log
 import com.ezhou.rotblock.audit.AuditLog
 import com.ezhou.rotblock.block.Grayscale
 import com.ezhou.rotblock.data.PendingChangeQueue
@@ -13,6 +14,7 @@ import com.ezhou.rotblock.insights.DailyRollup
 import com.ezhou.rotblock.setup.AccessibilityEnrolment
 import com.ezhou.rotblock.setup.EnforcementRevival
 import com.ezhou.rotblock.workout.WorkoutMode
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,8 +29,18 @@ import kotlinx.coroutines.launch
  * `AccessibilityService` that has no injection point.
  */
 object Rotblock {
+    /**
+     * The accessibility service shares this process, so a failed background write that reached the
+     * default handler would crash enforcement along with it. A supervisor alone does not stop that.
+     */
+    private val recordFailure = CoroutineExceptionHandler { _, t ->
+        auditRef?.recordError("background job", t) ?: Log.e("rotblock", "background job failed", t)
+    }
+
     /** Survives individual failures; used for all background writes. */
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("rotblock"))
+    val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineName("rotblock") + recordFailure,
+    )
 
     /**
      * When this process started, near enough.

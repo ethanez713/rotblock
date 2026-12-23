@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.os.Handler
 import android.os.PowerManager
 import android.os.Looper
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.core.content.ContextCompat
@@ -30,6 +31,8 @@ import com.ezhou.rotblock.policy.TargetKind
 import com.ezhou.rotblock.quota.UsageLedger
 import com.ezhou.rotblock.quota.UsageSession
 import com.ezhou.rotblock.workout.WorkoutMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -158,7 +161,9 @@ private const val EVENT_REARM_MIN_INTERVAL_MS = 5_000L
  */
 class RotblockAccessibilityService : AccessibilityService() {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** What [guard] is to a callback, for a coroutine: an uncaught failure would kill the process. */
+    private val recordFailure = CoroutineExceptionHandler { _, t -> recordError("service coroutine", t) }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + recordFailure)
     private val handler = Handler(Looper.getMainLooper())
 
     private lateinit var ledger: UsageLedger
@@ -774,7 +779,7 @@ class RotblockAccessibilityService : AccessibilityService() {
 
     /** Debug-only trace of why the enforced target changed. Silent in release. */
     private fun trace(msg: String) {
-        if (com.ezhou.rotblock.BuildConfig.DEBUG) android.util.Log.d("rotblockFG", msg)
+        if (com.ezhou.rotblock.BuildConfig.DEBUG) Log.d("rotblockFG", msg)
     }
 
     private fun onForegroundChanged(pkg: String, nowMs: Long) {
@@ -1545,8 +1550,23 @@ class RotblockAccessibilityService : AccessibilityService() {
         try {
             block()
         } catch (t: Throwable) {
-            if (::audit.isInitialized) audit.recordError(where, t)
-            else android.util.Log.e("rotblock", "error in $where before init", t)
+            recordError(where, t)
         }
+    }
+
+    /** [guard] for one suspending step, so a step that fails cannot skip the ones after it. */
+    private suspend fun attempt(where: String, step: suspend () -> Unit) {
+        try {
+            step()
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            recordError(where, t)
+        }
+    }
+
+    private fun recordError(where: String, t: Throwable) {
+        if (::audit.isInitialized) audit.recordError(where, t)
+        else Log.e("rotblock", "error in $where before init", t)
     }
 }

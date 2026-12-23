@@ -4,6 +4,7 @@ import com.ezhou.rotblock.data.UsageDao
 import com.ezhou.rotblock.data.UsageSessionEntity
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.completeWith
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -30,7 +31,7 @@ const val USAGE_RETENTION_MS = 31L * 24 * 60 * 60 * 1000
  * written through to Room so quotas survive a restart.
  *
  * The in-progress session is inserted immediately and its end timestamp updated every
- * [FLUSH_INTERVAL_MS], so a crash loses at most 15 seconds of accrued usage. Losing usage always
+ * [FLUSH_INTERVAL_MS], so a crash loses at most that much accrued usage. Losing usage always
  * errs toward giving time back rather than taking it away, which is the right way for this to
  * fail: the user should never be blocked for time they did not actually spend.
  */
@@ -87,15 +88,19 @@ class UsageLedger(
         val o = Open(targetId, nowMs, countsTowardQuota)
         open = o
         scope.launch {
-            val id = dao.insert(
-                UsageSessionEntity(
-                    targetId = targetId,
-                    startMs = nowMs,
-                    endMs = nowMs,
-                    countsTowardQuota = countsTowardQuota,
-                ),
+            // A failed insert has to complete this too, or every later flush waits on it forever.
+            o.rowId.completeWith(
+                runCatching {
+                    dao.insert(
+                        UsageSessionEntity(
+                            targetId = targetId,
+                            startMs = nowMs,
+                            endMs = nowMs,
+                            countsTowardQuota = countsTowardQuota,
+                        ),
+                    )
+                },
             )
-            o.rowId.complete(id)
         }
     }
 
