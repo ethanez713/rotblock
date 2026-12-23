@@ -2,8 +2,8 @@ package com.ezhou.rotblock.diag
 
 import android.service.quicksettings.TileService
 import com.ezhou.rotblock.Rotblock
-import com.ezhou.rotblock.block.formatDuration
 import com.ezhou.rotblock.insights.DailyRollup
+import com.ezhou.rotblock.readout.formatDuration
 import com.ezhou.rotblock.setup.AccessibilityEnrolment
 import kotlinx.coroutines.launch
 

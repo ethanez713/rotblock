@@ -4,7 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import com.ezhou.rotblock.audit.AuditLog
 import com.ezhou.rotblock.audit.AuditType
-import com.ezhou.rotblock.block.formatDuration
+import com.ezhou.rotblock.readout.formatDuration
 
 /**
  * Enforcement gaps shorter than this are system rebinds, not you switching rotblock off, and are

@@ -2,7 +2,6 @@ package com.ezhou.rotblock.block
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -23,16 +22,17 @@ import com.ezhou.rotblock.insights.STATS_DAYS
 import com.ezhou.rotblock.insights.formatHoursMinutes
 import com.ezhou.rotblock.policy.BlockReason
 import com.ezhou.rotblock.policy.TargetKind
-import com.ezhou.rotblock.ui.DayBarsView
-import com.ezhou.rotblock.ui.DsAndroid
-import com.ezhou.rotblock.ui.HourClocksView
-import com.ezhou.rotblock.ui.compareColorInt
-import com.ezhou.rotblock.ui.compareHead
-import com.ezhou.rotblock.ui.dsBodyTypeface
-import com.ezhou.rotblock.ui.dsHeadingTypeface
-import com.ezhou.rotblock.ui.dsMonoMediumTypeface
-import com.ezhou.rotblock.ui.dsMonoTypeface
-import com.ezhou.rotblock.ui.dsNight
+import com.ezhou.rotblock.readout.DayBarsView
+import com.ezhou.rotblock.readout.DsAndroid
+import com.ezhou.rotblock.readout.HourClocksView
+import com.ezhou.rotblock.readout.compareColorInt
+import com.ezhou.rotblock.readout.compareHead
+import com.ezhou.rotblock.readout.dsBodyTypeface
+import com.ezhou.rotblock.readout.dsHeadingTypeface
+import com.ezhou.rotblock.readout.dsMonoMediumTypeface
+import com.ezhou.rotblock.readout.dsMonoTypeface
+import com.ezhou.rotblock.readout.dsNight
+import com.ezhou.rotblock.readout.formatDuration
 
 /**
  * The way out of a block that is narrower than the app it covers.
@@ -588,16 +588,3 @@ class BlockOverlay(
 
 /** Overlay opacity, 0..255. Below 255 so a little of the blocked app shows through. */
 private const val OVERLAY_BG_ALPHA = 0xF2
-
-/** "4m 12s" / "58s" / "1h 3m". Shared by the overlay and the Compose UI. */
-fun formatDuration(ms: Long): String {
-    val totalSeconds = (ms / 1000).coerceAtLeast(0)
-    val hours = totalSeconds / 3600
-    val minutes = (totalSeconds % 3600) / 60
-    val seconds = totalSeconds % 60
-    return when {
-        hours > 0 -> "${hours}h ${minutes}m"
-        minutes > 0 -> "${minutes}m ${seconds}s"
-        else -> "${seconds}s"
-    }
-}
