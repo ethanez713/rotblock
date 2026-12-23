@@ -553,7 +553,7 @@ class RotblockAccessibilityService : AccessibilityService() {
             FrictionGate.onDeclined = { targetId ->
                 handler.post { guard("frictionDeclined") {
                     trace("friction declined for $targetId")
-                    escapeController.noteEscaped(targetId)
+                    escapeController.noteEscaped()
                     escapeController.verifyEscaped(targetId, System.currentTimeMillis())
                 } }
             }
