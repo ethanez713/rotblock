@@ -1,12 +1,17 @@
 package com.ezhou.rotblock.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ezhou.rotblock.Rotblock
 import com.ezhou.rotblock.audit.AuditEvent
 import com.ezhou.rotblock.audit.AuditType
 import com.ezhou.rotblock.browser.WebMatcher
+import com.ezhou.rotblock.data.PendingChange
+import com.ezhou.rotblock.data.PendingChangeQueue
+import com.ezhou.rotblock.data.RotblockSettings
+import com.ezhou.rotblock.data.buildExport
 import com.ezhou.rotblock.insights.DayBucket
 import com.ezhou.rotblock.insights.DiscouragingStatsResult
 import com.ezhou.rotblock.insights.RuleEffect
@@ -21,12 +26,10 @@ import com.ezhou.rotblock.insights.loadScreenTime
 import com.ezhou.rotblock.insights.recentDayStarts
 import com.ezhou.rotblock.insights.rotblockedKeys
 import com.ezhou.rotblock.insights.screenTimeSlots
-import com.ezhou.rotblock.data.PendingChange
-import com.ezhou.rotblock.data.PendingChangeQueue
-import com.ezhou.rotblock.data.RotblockSettings
 import com.ezhou.rotblock.pause.BudgetStatus
 import com.ezhou.rotblock.pause.PauseResult
 import com.ezhou.rotblock.pause.PauseScope
+import com.ezhou.rotblock.pause.dayStartMs
 import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.policy.PolicyEngine
 import com.ezhou.rotblock.policy.PolicySort
@@ -34,8 +37,11 @@ import com.ezhou.rotblock.policy.TargetKind
 import com.ezhou.rotblock.quota.RollingQuota
 import com.ezhou.rotblock.quota.USAGE_RETENTION_MS
 import com.ezhou.rotblock.workout.WorkoutMode
+import java.io.File
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -43,7 +49,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -104,6 +109,8 @@ data class PolicyUsage(
     val usedMs: Long,
     val quotaMs: Long?,
     val nextReleaseMs: Long?,
+    /** What is left of the rule's free time today. It holds the rule open once the quota is spent. */
+    val poolLeftMs: Long = 0L,
 ) {
     val remainingMs: Long? get() = quotaMs?.let { (it - usedMs).coerceAtLeast(0L) }
     val isExhausted: Boolean get() = quotaMs != null && usedMs >= quotaMs
@@ -123,20 +130,14 @@ class RotblockViewModel(app: Application) : AndroidViewModel(app) {
     val pendingChanges: StateFlow<List<PendingChange>> = db.pendingChangeDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val settings: StateFlow<RotblockSettings> = settingsRepo.settings
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RotblockSettings())
-
     /**
-     * False until the stored settings have actually been read off disk.
+     * Null until the stored settings have been read off disk.
      *
-     * [settings] starts at its defaults, and one of those defaults is "has never been onboarded" —
-     * so without this every cold start flashes the first-run walkthrough at someone who finished it
-     * months ago, for as long as DataStore takes to answer. Anything keyed on a settings value
-     * meaning *absence* has to wait for this.
+     * Not the defaults: one of those is "has never been onboarded", and showing it for as long as
+     * DataStore takes to answer flashes the first-run walkthrough at someone who finished it.
      */
-    val settingsLoaded: StateFlow<Boolean> = settingsRepo.settings
-        .map { true }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val settings: StateFlow<RotblockSettings?> = settingsRepo.settings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _auditPageIndex = MutableStateFlow(0)
 
@@ -147,6 +148,7 @@ class RotblockViewModel(app: Application) : AndroidViewModel(app) {
      * Five rows and a count. Collected only while Insights is on screen: [SharingStarted.WhileSubscribed]
      * drops the query once the tab is left. The page index resets to the newest rows on entry.
      */
+    @OptIn(ExperimentalCoroutinesApi::class)
     val auditLog: StateFlow<AuditPage?> = _auditPageIndex
         .flatMapLatest { page ->
             combine(
@@ -206,14 +208,18 @@ class RotblockViewModel(app: Application) : AndroidViewModel(app) {
             // harmless (the stricter rule simply stayed on longer); applying them early is not.
             queue.applyDue(now)
             val all = db.policyDao().getAll()
+            val dayStart = dayStartMs(now, settingsRepo.current().dayStartHour)
             val result = buildMap {
                 for (p in all) {
                     val windowMs = p.windowMs
                     // A group's bar has to add up its members, and every rule's bar has to leave
                     // out hours the rule was not live for -- both through the same two calls the
                     // engine makes, so the bar cannot say something the block screen disagrees with.
-                    val rows = p.chargedTargets.flatMap { db.usageDao().forTargetSince(it, now - windowMs) }
-                    val sessions = PolicyEngine.chargeable(p, rows.map { it.toSession() }, now)
+                    val since = minOf(now - windowMs, if (p.poolSeconds > 0) dayStart else now)
+                    val recorded = p.chargedTargets
+                        .flatMap { db.usageDao().forTargetSince(it, since) }
+                        .map { it.toSession() }
+                    val sessions = PolicyEngine.chargeable(p, recorded, now)
                     val used = RollingQuota.usedInWindow(sessions, now, windowMs)
                     put(
                         p.id,
@@ -223,6 +229,8 @@ class RotblockViewModel(app: Application) : AndroidViewModel(app) {
                             nextReleaseMs = p.quotaMs?.let {
                                 RollingQuota.nextRelease(sessions, now, windowMs, it)
                             },
+                            poolLeftMs = (p.poolMs - PolicyEngine.poolUsedMs(recorded, dayStart, now))
+                                .coerceAtLeast(0L),
                         ),
                     )
                 }
@@ -308,6 +316,30 @@ class RotblockViewModel(app: Application) : AndroidViewModel(app) {
         // a queued weakening shows up as its own countdown card on the Blocks screen.
         queue.submit(targetId, new)
         refresh()
+    }
+
+    /**
+     * Writes everything on the phone to [uri]. Held by the view model rather than the screen, so
+     * leaving Setup part way does not leave part of a file.
+     */
+    fun export(uri: Uri, onDone: (saved: Boolean) -> Unit) = write(uri, onDone) {
+        buildExport(db, settingsRepo.current(), System.currentTimeMillis()).toByteArray()
+    }
+
+    fun saveCapture(file: File, uri: Uri, onDone: (saved: Boolean) -> Unit) =
+        write(uri, onDone) { file.readBytes() }
+
+    private fun write(uri: Uri, onDone: (Boolean) -> Unit, content: suspend () -> ByteArray) {
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = content()
+                    val out = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")
+                    checkNotNull(out) { "nothing to write to" }.use { it.write(bytes) }
+                }.isSuccess
+            }
+            onDone(saved)
+        }
     }
 
     private val _discouragingStats = MutableStateFlow<DiscouragingStatsResult?>(null)
@@ -410,8 +442,10 @@ class RotblockViewModel(app: Application) : AndroidViewModel(app) {
         resolved
     }
 
+    /** Not cancellable: closing the screen part way must not leave a pause running with no log entry. */
     suspend fun startPause(minutes: Int, scope: PauseScope, emergency: Boolean, reason: String?): PauseResult =
-        pauseController.startPause(minutes, scope, emergency, reason).also { refresh() }
+        withContext(NonCancellable) { pauseController.startPause(minutes, scope, emergency, reason) }
+            .also { refresh() }
 
     /** The walkthrough is shown once; the Blocks banner is what keeps saying it if it was skipped. */
     fun completeOnboarding() {
@@ -454,8 +488,8 @@ class RotblockViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { settingsRepo.setWorkoutCapMinutes(minutes) }
     }
 
-    fun setWorkoutAllowedPackages(packages: Set<String>) {
-        viewModelScope.launch { settingsRepo.setWorkoutAllowedPackages(packages) }
+    fun setWorkoutAppAllowed(pkg: String, allowed: Boolean) {
+        viewModelScope.launch { settingsRepo.setWorkoutAppAllowed(pkg, allowed) }
     }
 
     /** For when notification access was never granted, or the listener is not running right now. */

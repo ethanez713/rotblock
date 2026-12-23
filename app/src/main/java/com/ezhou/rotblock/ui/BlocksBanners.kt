@@ -19,11 +19,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.ezhou.rotblock.data.PendingChange
 import com.ezhou.rotblock.data.RotblockSettings
+import com.ezhou.rotblock.pause.BudgetStatus
 import com.ezhou.rotblock.readout.formatDuration
+import com.ezhou.rotblock.setup.Requirement
+import com.ezhou.rotblock.setup.RequirementId
 import com.ezhou.rotblock.setup.blocking
 import com.ezhou.rotblock.workout.WorkoutMode
-import kotlinx.coroutines.delay
 
 /**
  * Says, on the screen people actually look at, that the rules below are not running.
@@ -34,7 +37,7 @@ import kotlinx.coroutines.delay
  */
 @Composable
 internal fun NotEnforcingBanner(
-    broken: List<com.ezhou.rotblock.setup.Requirement>,
+    broken: List<Requirement>,
     onOpenSetup: () -> Unit,
 ) {
     Card(
@@ -45,7 +48,7 @@ internal fun NotEnforcingBanner(
     ) {
         Column(Modifier.padding(16.dp)) {
             Text(
-                if (broken.any { it.id == com.ezhou.rotblock.setup.RequirementId.ENFORCEMENT }) {
+                if (broken.any { it.id == RequirementId.ENFORCEMENT }) {
                     "Nothing is being blocked"
                 } else {
                     "Blocking is not working properly"
@@ -74,7 +77,7 @@ internal fun NotEnforcingBanner(
 internal fun PauseBanner(
     settings: RotblockSettings,
     nowMs: Long,
-    budget: com.ezhou.rotblock.pause.BudgetStatus?,
+    budget: BudgetStatus?,
     onEndPause: () -> Unit,
     onEndAllScoped: () -> Unit,
     onPause: () -> Unit,
@@ -220,7 +223,7 @@ internal fun WorkoutBanner(
     }
 }
 
-private fun com.ezhou.rotblock.pause.BudgetStatus?.describe(): String {
+private fun BudgetStatus?.describe(): String {
     if (this == null) return "Pause it from the block screen when you genuinely need something."
     val parts = buildList {
         pausesRemaining?.let { add("$it ${if (it == 1) "pause" else "pauses"} left today") }
@@ -235,7 +238,7 @@ private fun com.ezhou.rotblock.pause.BudgetStatus?.describe(): String {
  */
 @Composable
 internal fun PendingChangeCard(
-    change: com.ezhou.rotblock.data.PendingChange,
+    change: PendingChange,
     nowMs: Long,
     onCancel: () -> Unit,
 ) {

@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,10 +107,10 @@ fun SetupScreen(viewModel: RotblockViewModel, settings: RotblockSettings) {
             BlockScreenTestControls(context)
         }
         Section("Keeping a copy", "Write every rule and all history to a file") {
-            ExportControls()
+            ExportControls(viewModel::export)
         }
         Section("Diagnostic captures", diagnosticsSummary()) {
-            DiagnosticsControls()
+            DiagnosticsControls(viewModel::saveCapture)
         }
 
         Spacer(Modifier.height(28.dp))
@@ -140,7 +141,7 @@ fun SetupScreen(viewModel: RotblockViewModel, settings: RotblockSettings) {
  */
 @Composable
 private fun Section(title: String, summary: String, content: @Composable () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable(title) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier

@@ -1,5 +1,8 @@
 package com.ezhou.rotblock.ui
 
+import android.provider.Settings
+import android.os.Build
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,10 +28,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,7 +52,6 @@ import com.ezhou.rotblock.setup.SettingsScreen
 import com.ezhou.rotblock.setup.gatherSetupFacts
 import com.ezhou.rotblock.setup.requirementsFor
 import com.ezhou.rotblock.setup.settingsIntentFor
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** How often the requirements are re-checked while they are on screen. */
@@ -61,8 +63,7 @@ private const val RECHECK_MS = 2_000L
  * Polled rather than event-driven because there is no event: granting a permission happens in
  * Android's settings, in another process, and coming back to a still-composed screen produces
  * nothing to observe. The alternative is a "Re-check" button, which is a way of making the user do
- * the app's job. Two seconds, only while this is composed, and every one of the checks is a
- * property read or a `SharedPreferences` lookup.
+ * the app's job. Every one of the checks is a property read or a `SharedPreferences` lookup.
  */
 @Composable
 fun rememberRequirements(
@@ -73,12 +74,7 @@ fun rememberRequirements(
     var facts by remember(settings, policies) {
         mutableStateOf(gatherSetupFacts(context, settings, policies))
     }
-    LaunchedEffect(settings, policies) {
-        while (true) {
-            delay(RECHECK_MS)
-            facts = gatherSetupFacts(context, settings, policies)
-        }
-    }
+    RepeatWhileVisible(RECHECK_MS, settings, policies) { facts = gatherSetupFacts(context, settings, policies) }
     return remember(facts) { requirementsFor(facts) }
 }
 
@@ -162,9 +158,12 @@ fun RequirementCard(
                         Fix.AskForNotifications -> {
                             TextButton(
                                 onClick = {
-                                    askNotifications.launch(
-                                        android.Manifest.permission.POST_NOTIFICATIONS,
-                                    )
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        // No permission to ask for, only the app's own switch.
+                                        openSettings(context, SettingsScreen.APP_NOTIFICATIONS)
+                                    }
                                 },
                                 contentPadding = PaddingValues(0.dp),
                             ) { Text("Allow notifications") }
@@ -250,7 +249,7 @@ internal fun openSettings(context: Context, screen: SettingsScreen) {
         .onFailure {
             runCatching {
                 context.startActivity(
-                    Intent(android.provider.Settings.ACTION_SETTINGS)
+                    Intent(Settings.ACTION_SETTINGS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }
@@ -284,14 +283,16 @@ fun AccessibilityConsentDialog(onAccept: () -> Unit, onDismiss: () -> Unit) {
                 Spacer(Modifier.height(10.dp))
                 Text(
                     "While it is on, rotblock can see which app is in front, the text in a " +
-                        "browser's address bar, and whether a short-form feed is on screen.",
+                        "browser's address bar, and whether a short-form feed is on screen. When the " +
+                        "address bar is hidden it reads the page's title and links instead.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
                     "It uses that to decide whether one of your rules applies, and for nothing " +
                         "else. It is compared against your rules on this phone and recorded in the " +
-                        "usage history you can read in Insights.",
+                        "usage history you can read in Insights. The text on screen is saved only " +
+                        "when you tap the diagnostics tile, to a file on this phone.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Spacer(Modifier.height(10.dp))
@@ -322,7 +323,7 @@ fun AccessibilityConsentDialog(onAccept: () -> Unit, onDismiss: () -> Unit) {
 @Composable
 fun rememberConsentGate(settings: RotblockSettings): ConsentGate {
     val context = LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
     var showing by remember { mutableStateOf(false) }
 
     if (showing) {

@@ -23,16 +23,22 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.ezhou.rotblock.insights.splitPercents
 import com.ezhou.rotblock.insights.splitScreenTime
 import com.ezhou.rotblock.readout.formatDuration
@@ -46,20 +52,23 @@ import com.ezhou.rotblock.readout.formatDuration
  */
 @Composable
 fun InsightsScreen(viewModel: RotblockViewModel) {
-    // Before the log is collected. LaunchedEffect runs after the first frame, which would paint
-    // the page left over from last time.
-    remember { viewModel.showAuditPage(0) }
+    // On the way out rather than in: by the time an effect runs on entry, the first frame has
+    // already painted the page left over from last time.
+    DisposableEffect(viewModel) { onDispose { viewModel.showAuditPage(0) } }
     val state by viewModel.insights.collectAsStateWithLifecycle()
     val requestedPage by viewModel.auditPageIndex.collectAsStateWithLifecycle()
     val audit by viewModel.auditLog.collectAsStateWithLifecycle()
     val shownAudit = audit?.takeIf { it.page == requestedPage }
 
-    var days by remember { mutableStateOf(7) }
+    var days by rememberSaveable { mutableIntStateOf(7) }
     var selected by remember(days) { mutableStateOf<Int?>(null) }
     var historyKey by remember(days) { mutableStateOf<String?>(null) }
     var unblockedExpanded by remember(days, selected) { mutableStateOf(false) }
 
-    LaunchedEffect(days) { viewModel.loadInsights(days) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, days) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.loadInsights(days) }
+    }
 
     val ready = state?.takeIf { it.days == days }
 

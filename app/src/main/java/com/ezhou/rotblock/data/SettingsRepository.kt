@@ -357,7 +357,11 @@ class SettingsRepository(context: Context) : RelaxationSettings {
         store.edit { it[Keys.workoutReminderSeconds] = seconds.coerceIn(30, 3600) }
     }
 
-    suspend fun setWorkoutAllowedPackages(packages: Set<String>) {
-        store.edit { it[Keys.workoutAllowedPackages] = packages }
+    /** One app at a time, against what is stored: two quick taps must not undo each other. */
+    suspend fun setWorkoutAppAllowed(pkg: String, allowed: Boolean) {
+        store.edit {
+            val current = it[Keys.workoutAllowedPackages].orEmpty()
+            it[Keys.workoutAllowedPackages] = if (allowed) current + pkg else current - pkg
+        }
     }
 }

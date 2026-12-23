@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -29,7 +30,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun LettingThroughControls(settings: RotblockSettings) {
     val context = LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
 
     Text(
         "None of these can switch blocking off permanently — every pause still ends by itself.",
@@ -112,7 +113,7 @@ internal fun LettingThroughControls(settings: RotblockSettings) {
 @Composable
 internal fun CountdownControls(settings: RotblockSettings) {
     val context = LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
 
     // Asked for here because this is where the user expresses the intent; if they refuse, or
     // revoke it later, the requirement list above says so and offers the prompt again. This
@@ -171,7 +172,7 @@ internal fun CountdownControls(settings: RotblockSettings) {
 @Composable
 internal fun RevealControls(settings: RotblockSettings) {
     val context = LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
 
     Text(
         "Some browsers hide the address bar once you scroll, which can leave a site untracked " +

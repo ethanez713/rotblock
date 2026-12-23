@@ -35,7 +35,6 @@ import com.ezhou.rotblock.insights.splitScreenTime
 import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.readout.formatDuration
 import com.ezhou.rotblock.setup.SettingsScreen
-import java.util.Date
 
 private const val UNBLOCKED_PREVIEW = 10
 
@@ -61,7 +60,7 @@ internal fun ScreenTimeCard(
                     .map { part -> part.slot to Segment(part.ms / 60_000f, colors.getValue(part.slot)) }
                     .partition { (slot, _) -> slot.rotblocked }
             Bar(
-                label = DAY_LABEL.format(Date(bucket.dayStartMs)),
+                label = dayLabel(bucket.dayStartMs),
                 segments = unblocked.map { it.second },
                 below = rotblocked.map { it.second },
             )
@@ -192,7 +191,7 @@ private fun screenTimeHeader(state: InsightsState, selected: Int?): String {
 }
 
 private fun bucketLabel(weekly: Boolean, dayStartMs: Long): String {
-    val day = DAY_LABEL.format(Date(dayStartMs))
+    val day = dayLabel(dayStartMs)
     return if (weekly) "Week of $day" else day
 }
 
@@ -211,7 +210,7 @@ private fun HistoryCard(
         state.buckets.map { bucket ->
             val ms = bucket.perTarget[targetKey] ?: 0L
             Bar(
-                label = DAY_LABEL.format(Date(bucket.dayStartMs)),
+                label = dayLabel(bucket.dayStartMs),
                 segments = if (ms > 0L) listOf(Segment(ms / 60_000f, color)) else emptyList(),
             )
         }

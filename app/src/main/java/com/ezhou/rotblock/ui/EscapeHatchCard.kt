@@ -14,7 +14,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import java.util.Date
 
 @Composable
 internal fun EscapeHatchCard(state: InsightsState) {
@@ -23,7 +22,7 @@ internal fun EscapeHatchCard(state: InsightsState) {
         val normal = (state.pauseCounts.getOrElse(index) { 0 } -
             state.emergencyCounts.getOrElse(index) { 0 }).coerceAtLeast(0)
         Bar(
-            label = DAY_LABEL.format(Date(day)),
+            label = dayLabel(day),
             segments = listOfNotNull(
                 Segment(normal.toFloat(), pauseColor).takeIf { normal > 0 },
                 Segment(state.emergencyCounts.getOrElse(index) { 0 }.toFloat(), ChartPalette.critical)

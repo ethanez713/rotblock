@@ -1,5 +1,6 @@
 package com.ezhou.rotblock.ui
 
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,17 +28,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ezhou.rotblock.block.Grayscale
 import com.ezhou.rotblock.data.RotblockSettings
-import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.policy.PolicySort
 import com.ezhou.rotblock.policy.sortedFor
 import com.ezhou.rotblock.setup.blocking
-import kotlinx.coroutines.delay
 
 @Composable
 fun BlocksScreen(
@@ -50,12 +52,13 @@ fun BlocksScreen(
     val budget by viewModel.budget.collectAsStateWithLifecycle()
     val pending by viewModel.pendingChanges.collectAsStateWithLifecycle()
     val ruleEffects by viewModel.ruleEffects.collectAsStateWithLifecycle()
-    var showAdd by remember { mutableStateOf(false) }
-    var showWorkoutAllowlist by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<Policy?>(null) }
+    var showAdd by rememberSaveable { mutableStateOf(false) }
+    var showWorkoutAllowlist by rememberSaveable { mutableStateOf(false) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val editing = policies.firstOrNull { it.id == editingId }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val grayscaleAvailable = remember { com.ezhou.rotblock.block.Grayscale(context).isAvailable }
+    val context = LocalContext.current
+    val grayscaleAvailable = remember { Grayscale(context).isAvailable }
 
     // Re-sorted on the rules, the choice, and the counts — never on the heartbeat. Strictness is a
     // property of the rules, and a block count only moves when loadRuleEffects re-reads the audit
@@ -69,14 +72,10 @@ fun BlocksScreen(
     // it is indistinguishable from a working one. This is the difference.
     val broken = rememberRequirements(settings, policies).blocking
 
-    // A one-second heartbeat so countdowns and remaining-time bars stay live while you look at
-    // them. Cheap: it only runs while this screen is composed.
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = System.currentTimeMillis()
-            viewModel.refresh()
-            delay(1_000)
-        }
+    // A one-second heartbeat so countdowns and remaining-time bars stay live while you look at them.
+    RepeatWhileVisible(1_000) {
+        now = System.currentTimeMillis()
+        viewModel.refresh()
     }
 
     // Reloaded on the rule list, not the heartbeat: it scans a month of audit and usage history,
@@ -114,7 +113,7 @@ fun BlocksScreen(
                     onEndAllScoped = { viewModel.endTargetPause(settings.pausedTargets.keys) },
                     onPause = {
                         context.startActivity(
-                            android.content.Intent(context, PauseRequestActivity::class.java),
+                            Intent(context, PauseRequestActivity::class.java),
                         )
                     },
                 )
@@ -162,18 +161,21 @@ fun BlocksScreen(
                 // its charged targets (a group's members, or just its own id). Shown as a per-card
                 // "Resume" only when there is no global pause -- you cannot un-pause one app while
                 // everything is paused, and the banner owns that case.
-                val scopedUntil = policy.chargedTargets.maxOfOrNull { settings.pausedTargets[it] ?: 0L } ?: 0L
+                val pausedMembers = policy.chargedTargets.filter { now < (settings.pausedTargets[it] ?: 0L) }
+                val scopedUntil = pausedMembers.maxOfOrNull { settings.pausedTargets.getValue(it) }
+                val fullyPaused = globalPaused ||
+                    (pausedMembers.isNotEmpty() && pausedMembers.size == policy.chargedTargets.size)
                 PolicyCard(
                     policy = policy,
                     usage = usage[policy.id],
                     effect = ruleEffects[policy.id],
                     nowMs = now,
-                    paused = globalPaused || now < scopedUntil,
-                    scopedUntilMs = scopedUntil.takeIf { it > now && !globalPaused },
+                    paused = fullyPaused,
+                    scopedUntilMs = scopedUntil.takeIf { !globalPaused },
                     onResume = { viewModel.endTargetPause(policy.chargedTargets) },
                     onToggle = { viewModel.setPolicyEnabled(policy, it) },
                     onDelete = { viewModel.deletePolicy(policy) },
-                    onEdit = { editing = policy },
+                    onEdit = { editingId = policy.id },
                 )
             }
         }
@@ -183,7 +185,7 @@ fun BlocksScreen(
         WorkoutAllowlistSheet(
             allowed = settings.workoutAllowedPackages,
             workoutPackage = settings.workoutAppPackage,
-            onChange = viewModel::setWorkoutAllowedPackages,
+            onAllow = viewModel::setWorkoutAppAllowed,
             onDismiss = { showWorkoutAllowlist = false },
         )
     }
@@ -193,11 +195,11 @@ fun BlocksScreen(
             allPolicies = policies,
             editing = editing,
             grayscaleAvailable = grayscaleAvailable,
-            onDismiss = { showAdd = false; editing = null },
+            onDismiss = { showAdd = false; editingId = null },
             onSave = { kind, matcher, label, draft ->
                 viewModel.savePolicy(kind, matcher, label, draft)
                 showAdd = false
-                editing = null
+                editingId = null
             },
         )
     }

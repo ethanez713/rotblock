@@ -131,7 +131,7 @@ internal fun PolicyCard(
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Paused — ${formatDuration(scopedUntilMs - nowMs)} left",
+                        (if (paused) "Paused" else "Partly paused") + " — ${formatDuration(scopedUntilMs - nowMs)} left",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.weight(1f),
@@ -219,6 +219,8 @@ private fun PolicyUsage.statusLine(nowMs: Long, inactive: Boolean): String {
     val remaining = remainingMs ?: 0L
     return if (remaining > 0) {
         "${formatDuration(remaining)} left"
+    } else if (poolLeftMs > 0) {
+        "On today's free time — ${formatDuration(poolLeftMs)} left"
     } else {
         val release = nextReleaseMs
         if (release != null && release > nowMs) {

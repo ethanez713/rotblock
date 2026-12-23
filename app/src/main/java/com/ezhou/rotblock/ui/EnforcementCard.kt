@@ -14,7 +14,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,7 +24,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ezhou.rotblock.service.EnforcementStatus
 import com.ezhou.rotblock.workout.WorkoutMode
-import kotlinx.coroutines.delay
 
 /**
  * What enforcement believes right now, and the last few things it decided.
@@ -40,13 +38,7 @@ internal fun EnforcementCard() {
     var snapshot by remember { mutableStateOf(EnforcementStatus.snapshot()) }
     var expanded by remember { mutableStateOf(false) }
 
-    // Only while this screen is composed, so nothing polls in the background.
-    LaunchedEffect(Unit) {
-        while (true) {
-            snapshot = EnforcementStatus.snapshot()
-            delay(1_000)
-        }
-    }
+    RepeatWhileVisible(1_000) { snapshot = EnforcementStatus.snapshot() }
 
     Text("Right now", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(4.dp))
@@ -138,9 +130,4 @@ private fun StatusRow(label: String, value: String) {
         )
         Text(value, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
     }
-}
-
-internal fun clockTime(atMs: Long): String {
-    val local = java.time.Instant.ofEpochMilli(atMs).atZone(java.time.ZoneId.systemDefault())
-    return "%02d:%02d:%02d".format(local.hour, local.minute, local.second)
 }

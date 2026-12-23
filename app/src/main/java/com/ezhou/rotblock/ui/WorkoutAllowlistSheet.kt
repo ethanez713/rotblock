@@ -1,7 +1,6 @@
 package com.ezhou.rotblock.ui
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -24,16 +24,13 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /**
  * Which apps a workout leaves alone: music, podcasts, a timer — the ones that help rather than
@@ -48,18 +45,13 @@ import kotlinx.coroutines.withContext
 fun WorkoutAllowlistSheet(
     allowed: Set<String>,
     workoutPackage: String,
-    onChange: (Set<String>) -> Unit,
+    onAllow: (pkg: String, allowed: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember { mutableStateOf("") }
 
-    val apps by produceState(initialValue = emptyList<InstalledApp>(), context) {
-        value = withContext(Dispatchers.IO) {
-            loadLaunchableApps(context.packageManager, exclude = context.packageName)
-        }
-    }
+    val apps = rememberLaunchableApps()
 
     // Allowed apps first, so the list you have chosen is legible without searching for it. Ordered
     // off the selection the sheet opened with and never re-ordered afterwards: sorting on the live
@@ -105,10 +97,8 @@ fun WorkoutAllowlistSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = !fixed) {
-                                onChange(
-                                    if (checked) allowed - app.packageName else allowed + app.packageName,
-                                )
+                            .toggleable(value = checked, enabled = !fixed, role = Role.Checkbox) {
+                                onAllow(app.packageName, it)
                             }
                             .padding(vertical = 6.dp),
                     ) {

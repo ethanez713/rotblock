@@ -17,11 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import java.text.SimpleDateFormat
-import java.util.Locale
 
-internal val DAY_LABEL = SimpleDateFormat("d/M", Locale.getDefault())
-internal val TIME_FORMAT = SimpleDateFormat("EEE d MMM · HH:mm", Locale.getDefault())
+internal fun dayLabel(dayStartMs: Long): String = localTime(dayStartMs, "d/M")
 
 /** A colour chip is never the only identifier: the label always rides alongside it. */
 @Composable

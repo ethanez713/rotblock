@@ -3,7 +3,6 @@ package com.ezhou.rotblock.readout
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Typeface
-import android.os.Build
 import androidx.core.content.res.ResourcesCompat
 import com.ezhou.rotblock.R
 
@@ -27,7 +26,7 @@ class DsAndroid(night: Boolean) {
 
 fun dsHeadingTypeface(context: Context): Typeface {
     val base = ResourcesCompat.getFont(context, R.font.piazzolla) ?: Typeface.SERIF
-    return if (Build.VERSION.SDK_INT >= 28) Typeface.create(base, 600, false) else Typeface.create(base, Typeface.BOLD)
+    return Typeface.create(base, 600, false)
 }
 
 fun dsBodyTypeface(context: Context): Typeface =

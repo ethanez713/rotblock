@@ -8,10 +8,11 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -20,7 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -40,7 +41,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             RotblockTheme {
-                Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
+                Surface(color = MaterialTheme.colorScheme.background) {
                     RotblockApp(viewModel)
                 }
             }
@@ -55,15 +56,11 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun RotblockApp(viewModel: RotblockViewModel) {
-    var tab by remember { mutableStateOf(Tab.Blocks) }
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val settingsLoaded by viewModel.settingsLoaded.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableStateOf(Tab.Blocks) }
+    val stored by viewModel.settings.collectAsStateWithLifecycle()
     val policies by viewModel.policies.collectAsStateWithLifecycle()
 
-    // Nothing at all until the real settings arrive: "never onboarded" is the default value of a
-    // stored one, so drawing anything before it loads means flashing the walkthrough at someone who
-    // finished it months ago. A blank frame or two is invisible; that is not.
-    if (!settingsLoaded) return
+    val settings = stored ?: return
 
     // Before anything else, once. The tabs are useless to someone who has not granted anything:
     // rules save fine and then sit there doing nothing, which is the impression this app can least

@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -38,7 +39,7 @@ private sealed interface BlockTestState {
  */
 @Composable
 internal fun BlockScreenTestControls(context: Context) {
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<BlockTestState>(BlockTestState.Idle()) }
 
     // No event marks the overlay coming down -- a tap and the ten-second timeout both just stop

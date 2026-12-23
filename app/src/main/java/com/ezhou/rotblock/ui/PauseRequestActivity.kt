@@ -3,14 +3,16 @@ package com.ezhou.rotblock.ui
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -22,10 +24,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,11 +41,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,17 +54,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import com.ezhou.rotblock.insights.DiscouragingStatsResult
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import com.ezhou.rotblock.block.Interstitial
 import com.ezhou.rotblock.Rotblock
 import com.ezhou.rotblock.audit.AuditType
+import com.ezhou.rotblock.block.Interstitial
+import com.ezhou.rotblock.insights.DiscouragingStatsResult
 import com.ezhou.rotblock.pause.BudgetStatus
 import com.ezhou.rotblock.pause.PauseResult
 import com.ezhou.rotblock.pause.PauseScope
@@ -112,12 +120,6 @@ class PauseRequestActivity : ComponentActivity() {
         Interstitial.exited()
     }
 
-    /**
-     * The activity is `singleTask` and no longer launched with `CLEAR_TASK`, so asking for a
-     * pause again while one is already in flight reaches this live instance instead of a fresh
-     * one -- see the comment on the launch site. `getIntent()` would otherwise go on returning
-     * the first request's extras, naming whatever was blocked ten minutes ago.
-     */
     private var targetLabel by mutableStateOf<String?>(null)
 
     /**
@@ -147,10 +149,19 @@ class PauseRequestActivity : ComponentActivity() {
         scopeOptions = options
     }
 
+    /** Which request the screen is answering. Everything the screen remembers belongs to one of them. */
+    private var requestId by mutableIntStateOf(0)
+
+    /**
+     * The activity is `singleTask`, so asking for a pause while one is already in flight reaches
+     * this live instance. It starts over: a cooldown or a scope left from the first request would be
+     * spent on whatever was blocked ten minutes ago.
+     */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         readScope(intent)
+        requestId++
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -161,12 +172,14 @@ class PauseRequestActivity : ComponentActivity() {
         setContent {
             InterstitialTheme {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    PauseRequestScreen(
-                        viewModel = viewModel,
-                        targetLabel = targetLabel,
-                        scopeOptions = scopeOptions,
-                        onDone = { finish() },
-                    )
+                    key(requestId) {
+                        PauseRequestScreen(
+                            viewModel = viewModel,
+                            targetLabel = targetLabel,
+                            scopeOptions = scopeOptions,
+                            onDone = { finish() },
+                        )
+                    }
                 }
             }
         }
@@ -185,7 +198,8 @@ private fun PauseRequestScreen(
     scopeOptions: List<ScopeOption>,
     onDone: () -> Unit,
 ) {
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val stored by viewModel.settings.collectAsStateWithLifecycle()
+    val settings = stored ?: return
     val budget by viewModel.budget.collectAsStateWithLifecycle()
     val discouragingStats by viewModel.discouragingStats.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -196,16 +210,20 @@ private fun PauseRequestScreen(
     var secondsLeft by remember { mutableIntStateOf(0) }
     var denied by remember { mutableStateOf<BudgetStatus?>(null) }
 
-    // Guard the index against a scope list that shrank under onNewIntent (a tile tap after a block).
-    val chosenScope = scopeOptions.getOrElse(scopeIndex) { scopeOptions.last() }.scope
+    var committing by remember { mutableStateOf(false) }
+
+    val chosen = scopeOptions[scopeIndex]
 
     fun commit(emergency: Boolean, reason: String?) {
+        if (committing) return
+        committing = true
         scope.launch {
-            when (val result = viewModel.startPause(minutes, chosenScope, emergency, reason)) {
+            when (val result = viewModel.startPause(minutes, chosen.scope, emergency, reason)) {
                 is PauseResult.Started -> onDone()
                 is PauseResult.Denied -> {
                     denied = result.status
                     step = Step.Emergency
+                    committing = false
                 }
             }
         }
@@ -214,7 +232,8 @@ private fun PauseRequestScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.systemBars)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -227,7 +246,7 @@ private fun PauseRequestScreen(
                 minutes = minutes,
                 onMinutes = { minutes = it },
                 scopeOptions = scopeOptions,
-                scopeIndex = scopeIndex.coerceIn(0, (scopeOptions.size - 1).coerceAtLeast(0)),
+                scopeIndex = scopeIndex,
                 onScope = { scopeIndex = it },
                 cooldownSeconds = settings.cooldownSeconds,
                 onStart = {
@@ -253,7 +272,8 @@ private fun PauseRequestScreen(
             )
 
             Step.Cooling -> CoolingStep(
-                minutes = minutes,
+                minutes = budget?.grantableMinutes(minutes) ?: minutes,
+                scopeWord = chosen.titleWord(),
                 totalSeconds = settings.cooldownSeconds,
                 secondsLeft = secondsLeft,
                 onTick = { secondsLeft = it },
@@ -270,6 +290,7 @@ private fun PauseRequestScreen(
 
             Step.Emergency -> EmergencyStep(
                 minutes = minutes,
+                scopeWord = chosen.titleWord(),
                 deniedStatus = denied,
                 stats = discouragingStats,
                 onConfirm = { reason -> commit(emergency = true, reason = reason) },
@@ -279,6 +300,7 @@ private fun PauseRequestScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChooseStep(
     targetLabel: String?,
@@ -302,7 +324,7 @@ private fun ChooseStep(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Spacer(Modifier.height(8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
         DURATIONS.forEach { d ->
             FilterChip(
                 selected = minutes == d,
@@ -328,7 +350,7 @@ private fun ChooseStep(
     Spacer(Modifier.height(18.dp))
     UsageGlance(
         stats = discouragingStats ?: DiscouragingStatsResult(),
-        targetLabel = scopeOptions.getOrNull(scopeIndex)?.titleWord() ?: targetLabel,
+        targetLabel = targetLabel,
         dense = true,
         onDark = isSystemInDarkTheme(),
     )
@@ -356,6 +378,7 @@ private fun ChooseStep(
 @Composable
 private fun CoolingStep(
     minutes: Int,
+    scopeWord: String,
     totalSeconds: Int,
     secondsLeft: Int,
     onTick: (Int) -> Unit,
@@ -363,6 +386,8 @@ private fun CoolingStep(
     onEmergency: () -> Unit,
     onAbandon: () -> Unit,
 ) {
+    BackHandler(onBack = onAbandon)
+
     // A LaunchedEffect coroutine runs on composition, not on the activity's lifecycle, so a plain
     // `LaunchedEffect(Unit)` here kept counting -- and committed a real pause -- while the screen
     // was stopped and the user was elsewhere. repeatOnLifecycle cancels on STOP and restarts on
@@ -405,7 +430,7 @@ private fun CoolingStep(
             }
             Spacer(Modifier.height(20.dp))
             Text(
-                "$minutes min pause",
+                "$minutes min pause for $scopeWord",
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
             )
@@ -424,6 +449,7 @@ private fun CoolingStep(
 @Composable
 private fun EmergencyStep(
     minutes: Int,
+    scopeWord: String,
     deniedStatus: BudgetStatus?,
     stats: DiscouragingStatsResult?,
     onConfirm: (String?) -> Unit,
@@ -457,6 +483,12 @@ private fun EmergencyStep(
         style = MaterialTheme.typography.headlineSmall,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.error,
+        textAlign = TextAlign.Center,
+    )
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "Pausing $scopeWord",
+        style = MaterialTheme.typography.bodyMedium,
         textAlign = TextAlign.Center,
     )
     if (deniedStatus?.exhausted == true) {
@@ -505,6 +537,7 @@ private fun EmergencyStep(
             label = "Hold to pause $minutes min",
             fraction = heldFraction,
             onPressChanged = { holding = it },
+            onAccessibilityConfirm = { onConfirm(null) },
         )
     }
     Spacer(Modifier.height(4.dp))
@@ -516,13 +549,23 @@ private fun EmergencyStep(
  * real obstacle and long enough that it cannot happen by reflex.
  */
 @Composable
-private fun HoldButton(label: String, fraction: Float, onPressChanged: (Boolean) -> Unit) {
+private fun HoldButton(
+    label: String,
+    fraction: Float,
+    onPressChanged: (Boolean) -> Unit,
+    /** A screen reader cannot hold a finger down, so its long-press action stands in for it. */
+    onAccessibilityConfirm: () -> Unit,
+) {
     Box(
         Modifier
             .fillMaxWidth()
             .height(56.dp)
             .clip(RoundedCornerShape(28.dp))
             .background(MaterialTheme.colorScheme.errorContainer)
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                onLongClick { onAccessibilityConfirm(); true }
+            }
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {

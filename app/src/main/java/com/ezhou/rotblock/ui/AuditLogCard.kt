@@ -27,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ezhou.rotblock.audit.AuditEvent
 import com.ezhou.rotblock.audit.AuditType
-import java.util.Date
 
 @Composable
 internal fun AuditLogCard(page: AuditPage?, onPage: (Int) -> Unit) {
@@ -126,7 +125,7 @@ private fun EventEntry(event: AuditEvent) {
             Spacer(Modifier.height(4.dp))
             Row {
                 Text(
-                    TIME_FORMAT.format(Date(event.tsMs)),
+                    localTime(event.tsMs, "EEE d MMM · HH:mm"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

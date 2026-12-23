@@ -12,8 +12,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -30,9 +33,9 @@ import com.ezhou.rotblock.block.FeedRegistry
 import com.ezhou.rotblock.browser.WebMatcher
 import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.policy.TargetKind
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The logo shown beside a rule.
@@ -138,9 +141,8 @@ fun TargetAvatar(
     dimmed: Boolean = false,
 ) {
     val context = LocalContext.current
-    val icon by produceState<ImageBitmap?>(null, kind, matcher) {
-        value = TargetIcons.load(context, kind, matcher)
-    }
+    var icon by remember(kind, matcher) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(kind, matcher) { icon = TargetIcons.load(context, kind, matcher) }
     val shape = RoundedCornerShape(size * 0.26f)
     val box = modifier.size(size).alpha(if (dimmed) 0.4f else 1f)
 

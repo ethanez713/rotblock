@@ -19,19 +19,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.ezhou.rotblock.data.RotblockSettings
 import com.ezhou.rotblock.workout.WorkoutMode
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /**
  * Every enabled rule blocks, the screen goes greyscale, and rotblock nudges you if you drift back
@@ -87,7 +83,7 @@ internal fun WorkoutControls(settings: RotblockSettings, viewModel: RotblockView
     )
 
     Spacer(Modifier.height(12.dp))
-    val activeUntil = WorkoutMode.activeUntilMs()
+    val activeUntil = WorkoutMode.activeUntilMs(rememberNow())
     if (activeUntil != null) {
         Text(
             "Live since ${clockTime(WorkoutMode.startedAtMs)}",
@@ -104,18 +100,12 @@ internal fun WorkoutControls(settings: RotblockSettings, viewModel: RotblockView
     ) { Text(if (activeUntil != null) "End workout mode" else "Start a workout now") }
 }
 
-/** A picker for the app whose notification [WorkoutListener] watches, reusing [loadLaunchableApps]. */
+/** A picker for the app whose notification [WorkoutListener] watches, reusing [rememberLaunchableApps]. */
 @Composable
 private fun WorkoutAppPicker(currentPackage: String, onPick: (String) -> Unit) {
-    val context = LocalContext.current
-    var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
+    val apps = rememberLaunchableApps()
     var showDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        apps = withContext(Dispatchers.IO) {
-            loadLaunchableApps(context.packageManager, exclude = context.packageName)
-        }
-    }
     val current = remember(apps, currentPackage) { apps.firstOrNull { it.packageName == currentPackage } }
 
     Row(
