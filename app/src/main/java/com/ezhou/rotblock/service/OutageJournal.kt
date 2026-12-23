@@ -1,6 +1,7 @@
 package com.ezhou.rotblock.service
 
 import android.content.Context
+import android.os.SystemClock
 import com.ezhou.rotblock.audit.AuditLog
 import com.ezhou.rotblock.audit.AuditType
 import com.ezhou.rotblock.block.formatDuration
@@ -35,8 +36,8 @@ class OutageJournal(
     private val audit: () -> AuditLog,
 ) {
 
-    /** Last time aliveness was written to disk; throttles [beat] to one write a minute. */
-    private var lastBeatMs = 0L
+    /** Since boot, unlike the wall-clock time written: a clock set back must not stop the beat. */
+    private var lastBeatElapsedMs = -HEARTBEAT_MS
 
     /**
      * Records that enforcement was running, at most once a minute.
@@ -45,12 +46,12 @@ class OutageJournal(
      * being used, which is exactly when an enforcement gap would matter.
      */
     fun beat() {
-        val now = System.currentTimeMillis()
-        if (now - lastBeatMs < HEARTBEAT_MS) return
-        lastBeatMs = now
+        val elapsed = SystemClock.elapsedRealtime()
+        if (elapsed - lastBeatElapsedMs < HEARTBEAT_MS) return
+        lastBeatElapsedMs = elapsed
         runCatching {
             context.getSharedPreferences(OUTAGE_PREFS, Context.MODE_PRIVATE)
-                .edit().putLong(KEY_LAST_ALIVE, now).apply()
+                .edit().putLong(KEY_LAST_ALIVE, System.currentTimeMillis()).apply()
         }
     }
 

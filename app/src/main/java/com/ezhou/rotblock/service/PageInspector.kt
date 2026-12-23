@@ -2,6 +2,7 @@ package com.ezhou.rotblock.service
 
 import android.os.Build
 import android.os.Handler
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import com.ezhou.rotblock.block.FeedRegistry
 import com.ezhou.rotblock.browser.AddressBar
@@ -167,9 +168,10 @@ class PageInspector(
         var lastReadMs = 0L
         for (pkg in inspectRequests) {
             delay(INSPECT_DEBOUNCE_MS)
-            val sinceLastRead = System.currentTimeMillis() - lastReadMs
+            // Not the wall clock: set that back an hour and this would sleep the hour.
+            val sinceLastRead = SystemClock.elapsedRealtime() - lastReadMs
             if (sinceLastRead < MIN_INSPECT_INTERVAL_MS) delay(MIN_INSPECT_INTERVAL_MS - sinceLastRead)
-            lastReadMs = System.currentTimeMillis()
+            lastReadMs = SystemClock.elapsedRealtime()
 
             val resolved = try {
                 resolveInspectedTarget(pkg)
@@ -477,7 +479,7 @@ class PageInspector(
      * caller, which recycles it in its own `finally`.
      */
     private fun harvestPageSignals(root: AccessibilityNodeInfo, collectSignature: Boolean): PageSignals? {
-        val now = System.currentTimeMillis()
+        val now = SystemClock.elapsedRealtime()
         if (now - lastPageScanMs < MIN_PAGE_SCAN_INTERVAL_MS) return null
         lastPageScanMs = now
 

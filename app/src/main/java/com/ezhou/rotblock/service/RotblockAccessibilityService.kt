@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.os.Handler
 import android.os.PowerManager
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
@@ -318,6 +319,11 @@ class RotblockAccessibilityService : AccessibilityService() {
                     Intent.ACTION_SCREEN_ON -> if (!isKeyguardLocked()) onUnlocked()
 
                     Intent.ACTION_USER_PRESENT -> onUnlocked()
+
+                    // The armed deadline was computed from the old clock, and a schedule's edge or
+                    // the day's reset can move across the present with no event to announce it.
+                    Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED ->
+                        if (!isKeyguardLocked()) reEvaluateCurrent()
                 }
             }
         }
@@ -591,6 +597,8 @@ class RotblockAccessibilityService : AccessibilityService() {
                         addAction(Intent.ACTION_SCREEN_OFF)
                         addAction(Intent.ACTION_SCREEN_ON)
                         addAction(Intent.ACTION_USER_PRESENT)
+                        addAction(Intent.ACTION_TIME_CHANGED)
+                        addAction(Intent.ACTION_TIMEZONE_CHANGED)
                     },
                     ContextCompat.RECEIVER_NOT_EXPORTED,
                 )
@@ -710,7 +718,7 @@ class RotblockAccessibilityService : AccessibilityService() {
                             eventPackage = pkg,
                             currentPackage = currentPackage,
                             relevant = isRelevantPackage(pkg),
-                            nowMs = System.currentTimeMillis(),
+                            nowMs = SystemClock.elapsedRealtime(),
                             lastRecheckAtMs = lastForegroundRecheckAtMs,
                             minIntervalMs = FOREGROUND_RECHECK_MIN_INTERVAL_MS,
                         )
@@ -882,7 +890,7 @@ class RotblockAccessibilityService : AccessibilityService() {
      * of events cannot queue a hundred of them behind one another.
      */
     private fun rearmIfStalled() {
-        val now = System.currentTimeMillis()
+        val now = SystemClock.elapsedRealtime()
         if (!shouldRearmFromEvent(
                 hasTarget = currentTargetId != null,
                 tickerArmed = ticking,
@@ -988,7 +996,7 @@ class RotblockAccessibilityService : AccessibilityService() {
      */
     private fun requestForegroundRecheck(pkg: String) {
         if (foregroundRecheckJob?.isActive == true) return
-        lastForegroundRecheckAtMs = System.currentTimeMillis()
+        lastForegroundRecheckAtMs = SystemClock.elapsedRealtime()
         foregroundRecheckJob = scope.launch {
             val rootPkg = readActiveWindowPackageOnce()
             if (rootPkg != pkg) return@launch
