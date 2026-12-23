@@ -19,7 +19,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +70,7 @@ private val FRICTION_PRESETS =
     listOf<Pair<String, Int?>>("None" to 0, "5s" to 5, "10s" to 10, "20s" to 20)
 
 private const val SECONDS_PER_MINUTE = 60
+private const val SECONDS_PER_DAY = 24 * 60 * 60
 
 private const val MAX_QUOTA_MINUTES = 24 * 60
 
@@ -80,6 +82,8 @@ private const val MAX_QUOTA_MINUTES = 24 * 60
  */
 private const val MAX_WINDOW_MINUTES = 7 * 24 * 60
 
+private val ScheduleSaver = Saver<Schedule, String>(save = { it.encode() }, restore = { Schedule.decode(it) })
+
 @Composable
 internal fun RuleEditor(
     chosen: Chosen,
@@ -90,27 +94,29 @@ internal fun RuleEditor(
 ) {
     // Not `existing?.quotaSeconds ?: 180`: a null quota means "block completely", so that elvis
     // would quietly turn an edited hard block into a 3-minute allowance.
-    var quotaSeconds by remember {
+    var quotaSeconds by rememberSaveable {
         mutableStateOf<Int?>(if (existing != null) existing.quotaSeconds else 180)
     }
-    var windowSeconds by remember { mutableStateOf(existing?.windowSeconds ?: 3_600) }
-    var frictionSeconds by remember { mutableStateOf(existing?.frictionSeconds ?: 0) }
-    var grayscale by remember { mutableStateOf(existing?.grayscale ?: false) }
-    var schedule by remember { mutableStateOf(existing?.schedule ?: Schedule.ALWAYS) }
-    var poolSeconds by remember { mutableStateOf(existing?.poolSeconds ?: 0) }
+    var windowSeconds by rememberSaveable { mutableStateOf(existing?.windowSeconds ?: 3_600) }
+    var frictionSeconds by rememberSaveable { mutableStateOf(existing?.frictionSeconds ?: 0) }
+    var grayscale by rememberSaveable { mutableStateOf(existing?.grayscale ?: false) }
+    var schedule by rememberSaveable(stateSaver = ScheduleSaver) {
+        mutableStateOf(existing?.schedule ?: Schedule.ALWAYS)
+    }
+    var poolSeconds by rememberSaveable { mutableStateOf(existing?.poolSeconds ?: 0) }
     // Seeded rather than started empty: a rule already carrying a typed value has to come back into
     // the field it was typed in, or the editor opens with no chip lit at all and reads as if the
     // value were unset while the rule still holds it.
-    var quotaCustom by remember {
+    var quotaCustom by rememberSaveable {
         mutableStateOf(customTextFor(quotaSeconds, QUOTA_PRESETS, SECONDS_PER_MINUTE))
     }
-    var windowCustom by remember {
+    var windowCustom by rememberSaveable {
         mutableStateOf(customTextFor(windowSeconds, WINDOW_PRESETS, SECONDS_PER_MINUTE))
     }
-    var frictionCustom by remember {
+    var frictionCustom by rememberSaveable {
         mutableStateOf(customTextFor(frictionSeconds, FRICTION_PRESETS, 1))
     }
-    var poolCustom by remember {
+    var poolCustom by rememberSaveable {
         mutableStateOf(customTextFor(poolSeconds, POOL_PRESETS, SECONDS_PER_MINUTE))
     }
 
@@ -221,9 +227,9 @@ internal fun RuleEditor(
             Hint("Loosening waits out the delay. Tightening applies now.")
         }
 
-        // Said out loud rather than left to a greyed-out button, because two of the three ways to
-        // reach it look like perfectly ordinary numbers.
-        val refusal = refuseToSave(quotaSeconds, windowSeconds)
+        // Said out loud rather than left to a greyed-out button, because the ways to reach it look
+        // like perfectly ordinary numbers.
+        val refusal = refuseToSave(quotaSeconds, windowSeconds, poolSeconds)
         refusal?.let {
             Spacer(Modifier.height(16.dp))
             Text(
@@ -261,12 +267,13 @@ internal fun RuleEditor(
 /**
  * Why this draft cannot be saved, or null.
  *
- * The last case is the one worth refusing rather than warning about: an allowance at least as long
+ * The cases that never block are the ones worth refusing rather than warning about: an allowance at least as long
  * as the window it is measured over can never run out, so the rule would sit in the list looking
  * like protection while blocking nothing. Typed numbers make it reachable in a way three chips
  * never did.
  */
-private fun refuseToSave(quotaSeconds: Int?, windowSeconds: Int): String? = when {
+private fun refuseToSave(quotaSeconds: Int?, windowSeconds: Int, poolSeconds: Int): String? = when {
+    poolSeconds >= SECONDS_PER_DAY -> "Free all day, so this would never block."
     quotaSeconds == null -> null
     quotaSeconds <= 0 -> "Choose how long, or block completely."
     windowSeconds <= 0 -> "Give the window a length."

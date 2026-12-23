@@ -18,6 +18,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -36,11 +38,17 @@ internal data class Chosen(
     val members: List<String> = emptyList(),
 )
 
+private val ChosenSaver = listSaver<Chosen?, String>(
+    save = { if (it == null) emptyList() else listOf(it.kind.name, it.matcher, it.label) + it.members },
+    restore = { saved ->
+        if (saved.isEmpty()) null else Chosen(TargetKind.valueOf(saved[0]), saved[1], saved[2], saved.drop(3))
+    },
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddBlockSheet(
-    existing: Set<String>,
-    /** Every rule that exists, so a group can be built out of the targets already written down. */
+    /** Every rule that exists: what a group is built out of, and what cannot be added twice. */
     allPolicies: List<Policy>,
     onDismiss: () -> Unit,
     onSave: (kind: TargetKind, matcher: String, label: String, draft: RuleDraft) -> Unit,
@@ -49,8 +57,11 @@ fun AddBlockSheet(
     grayscaleAvailable: Boolean = false,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var kind by remember { mutableStateOf(BlockKind.App) }
-    var chosen by remember {
+    val existing = remember(allPolicies) { allPolicies.map { it.id }.toSet() }
+    var kind by rememberSaveable { mutableStateOf(BlockKind.App) }
+    /** What the group picker last handed over, so Back returns to it rather than to a blank one. */
+    var groupDraft by rememberSaveable(stateSaver = ChosenSaver) { mutableStateOf<Chosen?>(null) }
+    var chosen by rememberSaveable(stateSaver = ChosenSaver) {
         // A group opens on its own picker even when editing, because its members are part of what
         // is being edited and the allowance editor has no room to hold them.
         mutableStateOf(
@@ -84,7 +95,7 @@ fun AddBlockSheet(
         }
 
         if (editing?.kind == TargetKind.GROUP) {
-            GroupPicker(allPolicies, editing) { chosen = it }
+            GroupPicker(allPolicies, editing, groupDraft) { groupDraft = it; chosen = it }
             return@ModalBottomSheet
         }
 
@@ -104,9 +115,9 @@ fun AddBlockSheet(
 
         when (kind) {
             BlockKind.App -> AppPicker(existing) { chosen = it }
-            BlockKind.Website -> WebsitePicker { chosen = it }
+            BlockKind.Website -> WebsitePicker(existing) { chosen = it }
             BlockKind.Feed -> FeedPicker(existing) { chosen = it }
-            BlockKind.Group -> GroupPicker(allPolicies, null) { chosen = it }
+            BlockKind.Group -> GroupPicker(allPolicies, null, groupDraft) { groupDraft = it; chosen = it }
         }
     }
 }

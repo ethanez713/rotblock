@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.ezhou.rotblock.browser.WebMatcher
 import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.policy.TargetKind
 
@@ -43,19 +44,21 @@ import com.ezhou.rotblock.policy.TargetKind
 internal fun GroupPicker(
     allPolicies: List<Policy>,
     editing: Policy?,
+    draft: Chosen?,
     onPick: (Chosen) -> Unit,
 ) {
+    val initialMembers = draft?.members ?: editing?.members.orEmpty()
     val candidates = remember(allPolicies) {
         allPolicies.filter { it.kind != TargetKind.GROUP }.sortedBy { it.label.lowercase() }
     }
-    var name by remember { mutableStateOf(editing?.label ?: "") }
-    var selected by remember { mutableStateOf(editing?.members.orEmpty().toSet()) }
+    var name by remember { mutableStateOf(draft?.label ?: editing?.label ?: "") }
+    var selected by remember { mutableStateOf(initialMembers.toSet()) }
     var extraSite by remember { mutableStateOf("") }
     // Members that came from a typed site or from a rule since deleted: without this they vanish
     // out of a group the moment their own rule goes, which is a silent weakening nobody asked for.
     var extras by remember {
         mutableStateOf(
-            editing?.members.orEmpty().filterNot { m -> candidates.any { it.id == m } },
+            initialMembers.filterNot { m -> candidates.any { it.id == m } },
         )
     }
 
@@ -125,9 +128,9 @@ internal fun GroupPicker(
             )
             Spacer(Modifier.width(12.dp))
             TextButton(
-                enabled = extraSite.isNotBlank(),
+                enabled = WebMatcher.ruleProblem(extraSite) == null,
                 onClick = {
-                    val id = Policy.targetId(TargetKind.WEBSITE, extraSite.trim())
+                    val id = Policy.targetId(TargetKind.WEBSITE, WebMatcher.canonicalRule(extraSite))
                     if (id !in extras && candidates.none { it.id == id }) extras = extras + id
                     selected = selected + id
                     extraSite = ""

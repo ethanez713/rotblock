@@ -21,28 +21,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.ezhou.rotblock.block.FeedRegistry
+import com.ezhou.rotblock.browser.WebMatcher
+import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.policy.TargetKind
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Composable
 internal fun AppPicker(existing: Set<String>, onPick: (Chosen) -> Unit) {
-    val context = LocalContext.current
     var query by remember { mutableStateOf("") }
-    val apps by produceState(initialValue = emptyList<InstalledApp>(), context) {
-        value = withContext(Dispatchers.IO) {
-            loadLaunchableApps(context.packageManager, exclude = context.packageName)
-        }
-    }
+    val apps = rememberLaunchableApps()
     val filtered = remember(apps, query) {
         if (query.isBlank()) apps else apps.filter { it.label.contains(query, ignoreCase = true) }
     }
@@ -58,7 +51,7 @@ internal fun AppPicker(existing: Set<String>, onPick: (Chosen) -> Unit) {
         Spacer(Modifier.height(12.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items(filtered, key = { it.packageName }) { app ->
-                val already = app.packageName in existing
+                val already = Policy.targetId(TargetKind.APP, app.packageName) in existing
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -97,8 +90,15 @@ private val WEBSITE_SUGGESTIONS = listOf(
 )
 
 @Composable
-internal fun WebsitePicker(onPick: (Chosen) -> Unit) {
+internal fun WebsitePicker(existing: Set<String>, onPick: (Chosen) -> Unit) {
     var text by remember { mutableStateOf("") }
+    fun isTaken(rule: String) =
+        Policy.targetId(TargetKind.WEBSITE, WebMatcher.canonicalRule(rule)) in existing
+    val problem = when {
+        text.isBlank() -> null
+        isTaken(text) -> "That one already has a policy."
+        else -> WebMatcher.ruleProblem(text)
+    }
 
     Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
         OutlinedTextField(
@@ -110,13 +110,21 @@ internal fun WebsitePicker(onPick: (Chosen) -> Unit) {
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(8.dp))
-        Hint("A domain covers its subdomains; a path narrows it. Browsers only, not in-app webviews.")
+        if (problem != null) {
+            Text(
+                problem,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        } else {
+            Hint("A domain covers its subdomains; a path narrows it. Browsers only, not in-app webviews.")
+        }
 
         Spacer(Modifier.height(16.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Button(
                 onClick = { onPick(Chosen(TargetKind.WEBSITE, text.trim(), text.trim())) },
-                enabled = text.isNotBlank(),
+                enabled = text.isNotBlank() && problem == null,
             ) { Text("Continue") }
         }
 
@@ -124,10 +132,11 @@ internal fun WebsitePicker(onPick: (Chosen) -> Unit) {
         Text("Common ones", style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(8.dp))
         WEBSITE_SUGGESTIONS.forEach { (matcher, label) ->
+            val already = isTaken(matcher)
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable { onPick(Chosen(TargetKind.WEBSITE, matcher, label)) }
+                    .clickable(enabled = !already) { onPick(Chosen(TargetKind.WEBSITE, matcher, label)) }
                     .padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -136,7 +145,7 @@ internal fun WebsitePicker(onPick: (Chosen) -> Unit) {
                 Column {
                     Text(label, style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        matcher,
+                        if (already) "Already has a policy" else matcher,
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -157,7 +166,7 @@ internal fun FeedPicker(existing: Set<String>, onPick: (Chosen) -> Unit) {
         )
         Spacer(Modifier.height(16.dp))
         FeedRegistry.specs.forEach { spec ->
-            val already = spec.key in existing
+            val already = Policy.targetId(TargetKind.FEED, spec.key) in existing
             Row(
                 Modifier
                     .fillMaxWidth()

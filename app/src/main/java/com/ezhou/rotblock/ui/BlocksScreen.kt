@@ -190,7 +190,6 @@ fun BlocksScreen(
 
     if (showAdd || editing != null) {
         AddBlockSheet(
-            existing = policies.map { it.matcher }.toSet(),
             allPolicies = policies,
             editing = editing,
             grayscaleAvailable = grayscaleAvailable,

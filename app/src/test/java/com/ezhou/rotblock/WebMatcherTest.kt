@@ -238,4 +238,14 @@ class WebMatcherRuleTest {
             assertFalse(rule, WebMatcher.matches(parsed!!, rule))
         }
     }
+
+    @Test
+    fun `a rule that could never match a page is named as one`() {
+        for (usable in listOf("reddit.com", "https://www.Reddit.com/", "youtube.com/shorts", "kw:crypto", "a.b.co.uk")) {
+            assertNull(usable, WebMatcher.ruleProblem(usable))
+        }
+        for (dead in listOf("reddit", "reddit .com", "/shorts", "reddit.", "kw:", "kw:  ")) {
+            assertNotNull(dead, WebMatcher.ruleProblem(dead))
+        }
+    }
 }

@@ -100,6 +100,20 @@ object WebMatcher {
         { canonicalRule(it).length },
     )
 
+    /**
+     * Why [raw] would never match a page, or null when it is a usable rule. A rule that cannot fire
+     * sits in the list looking like protection.
+     */
+    fun ruleProblem(raw: String): String? {
+        val rule = canonicalRule(raw)
+        if (rule.startsWith(KEYWORD_PREFIX)) {
+            return if (rule == KEYWORD_PREFIX) "Add a word after kw:" else null
+        }
+        val host = rule.substringBefore('/')
+        val named = '.' in host && host.split('.').none { it.isEmpty() } && host.none { it.isWhitespace() }
+        return if (named) null else "Use a full domain like reddit.com, or kw:reddit to match a word."
+    }
+
     /** True if [matcher] applies to [url]. */
     fun matches(url: ParsedUrl, matcher: String): Boolean {
         val rule = canonicalRule(matcher)

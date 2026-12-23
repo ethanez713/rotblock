@@ -2,15 +2,37 @@ package com.ezhou.rotblock.ui
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 data class InstalledApp(
     val packageName: String,
     val label: String,
     val icon: ImageBitmap?,
 )
+
+/** Every app with a launcher icon, except rotblock. Empty until they have been read. */
+@Composable
+internal fun rememberLaunchableApps(): List<InstalledApp> {
+    val context = LocalContext.current
+    var apps by remember { mutableStateOf(emptyList<InstalledApp>()) }
+    LaunchedEffect(Unit) {
+        apps = withContext(Dispatchers.IO) {
+            loadLaunchableApps(context.packageManager, exclude = context.packageName)
+        }
+    }
+    return apps
+}
 
 /**
  * [exclude] is rotblock itself. The service ignores its own package, so such a policy would never
