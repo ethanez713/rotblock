@@ -98,6 +98,7 @@ data class PolicySnapshot(
     val frictionSeconds: Int,
     val grayscale: Boolean,
     val schedule: String,
+    val members: List<String> = emptyList(),
     val poolSeconds: Int = 0,
 )
 
@@ -318,6 +319,7 @@ private fun policyJson(p: PolicySnapshot): JSONObject = JSONObject()
     .put("frictionSeconds", p.frictionSeconds)
     .put("grayscale", p.grayscale)
     .put("schedule", p.schedule)
+    .put("members", JSONArray(p.members))
     .put("poolSeconds", p.poolSeconds)
 
 private fun auditEventJson(e: AuditEventSnapshot): JSONObject = JSONObject()

@@ -8,7 +8,12 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.ezhou.rotblock.Rotblock
+import com.ezhou.rotblock.audit.AuditEvent
+import com.ezhou.rotblock.policy.Decision
+import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.policy.PolicyEngine
+import com.ezhou.rotblock.policy.coverageByTarget
+import com.ezhou.rotblock.policy.sessionsCharged
 import com.ezhou.rotblock.service.EnforcementStatus
 import com.ezhou.rotblock.service.KEY_DOWN_SINCE
 import com.ezhou.rotblock.service.KEY_LAST_ALIVE
@@ -16,8 +21,8 @@ import com.ezhou.rotblock.service.KEY_VISIT_FRICTION_SERVED
 import com.ezhou.rotblock.service.KEY_VISIT_PACKAGE
 import com.ezhou.rotblock.service.KEY_VISIT_TARGET
 import com.ezhou.rotblock.service.OUTAGE_PREFS
+import com.ezhou.rotblock.setup.canPostNotifications
 import com.ezhou.rotblock.setup.gatherSetupFacts
-import com.ezhou.rotblock.setup.hasNotificationPermission
 import com.ezhou.rotblock.setup.isAccessibilityEnabled
 import com.ezhou.rotblock.setup.requirementsFor
 import com.ezhou.rotblock.workout.WorkoutMode
@@ -75,10 +80,16 @@ object Diagnostics {
         val targetId = outage.visitTarget
         val sessions = targetId?.let { ledger.sessionsFor(it, now) }.orEmpty()
         val decision = targetId?.let { id ->
-            val policy = policies.firstOrNull { it.id == id }
-            toDecisionSnapshot(
-                PolicyEngine.evaluate(policy, sessions, pause.effectivePauseUntil(id), WorkoutMode.activeUntilMs(now), now),
+            val covering = coverageByTarget(policies.filter { it.enabled })[id].orEmpty()
+            val verdict = PolicyEngine.evaluateAll(
+                covering,
+                { ledger.sessionsCharged(it, id, now) },
+                pause.effectivePauseUntil(id),
+                WorkoutMode.overrideUntilMs(outage.visitPackage, now),
+                now,
+                settings.dayStartHour,
             )
+            toDecisionSnapshot(verdict.decision)
         }
         val budget = runCatching { pause.budgetStatus(now) }.getOrNull()?.let {
             PauseBudgetSnapshot(it.pausesUsed, it.minutesUsed, it.maxPauses, it.maxMinutes)
@@ -93,7 +104,7 @@ object Diagnostics {
 
         val input = CaptureInput(
             capturedAtMs = now,
-            processUptimeMs = now - Rotblock.processStartedAtMs,
+            processUptimeMs = Rotblock.processUptimeMs,
             versionName = appInfo.first,
             versionCode = appInfo.second,
             manufacturer = Build.MANUFACTURER,
@@ -171,7 +182,7 @@ fun gatherPhoneSnapshot(context: Context): PhoneSnapshot {
             Manifest.permission.WRITE_SECURE_SETTINGS,
         ) == PackageManager.PERMISSION_GRANTED,
         systemAlertWindowGranted = Settings.canDrawOverlays(context),
-        notificationsGranted = hasNotificationPermission(context),
+        notificationsGranted = canPostNotifications(context),
     )
 }
 
@@ -191,17 +202,11 @@ fun gatherOutageSnapshot(context: Context): OutageSnapshot {
 fun gatherAppInfo(context: Context): Pair<String, Long> {
     val info = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
         ?: return "unknown" to -1L
-    val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        info.longVersionCode
-    } else {
-        @Suppress("DEPRECATION")
-        info.versionCode.toLong()
-    }
-    return (info.versionName ?: "unknown") to versionCode
+    return (info.versionName ?: "unknown") to info.longVersionCode
 }
 
-fun toDecisionSnapshot(d: com.ezhou.rotblock.policy.Decision): DecisionSnapshot = when (d) {
-    is com.ezhou.rotblock.policy.Decision.Allow -> DecisionSnapshot(
+fun toDecisionSnapshot(d: Decision): DecisionSnapshot = when (d) {
+    is Decision.Allow -> DecisionSnapshot(
         subtype = "Allow",
         reason = null,
         remainingMs = null,
@@ -211,7 +216,7 @@ fun toDecisionSnapshot(d: com.ezhou.rotblock.policy.Decision): DecisionSnapshot 
         pausedUntilMs = d.pausedUntilMs,
         recheckAtMs = d.recheckAtMs,
     )
-    is com.ezhou.rotblock.policy.Decision.Allowed -> DecisionSnapshot(
+    is Decision.Allowed -> DecisionSnapshot(
         subtype = if (d.fromPool) "Allowed (daily pool)" else "Allowed",
         reason = null,
         remainingMs = d.remainingMs,
@@ -221,7 +226,7 @@ fun toDecisionSnapshot(d: com.ezhou.rotblock.policy.Decision): DecisionSnapshot 
         pausedUntilMs = null,
         recheckAtMs = d.recheckAtMs,
     )
-    is com.ezhou.rotblock.policy.Decision.Blocked -> DecisionSnapshot(
+    is Decision.Blocked -> DecisionSnapshot(
         subtype = "Blocked",
         reason = d.reason.name,
         remainingMs = null,
@@ -233,7 +238,7 @@ fun toDecisionSnapshot(d: com.ezhou.rotblock.policy.Decision): DecisionSnapshot 
     )
 }
 
-fun toPolicySnapshot(p: com.ezhou.rotblock.policy.Policy): PolicySnapshot = PolicySnapshot(
+fun toPolicySnapshot(p: Policy): PolicySnapshot = PolicySnapshot(
     id = p.id,
     kind = p.kind.name,
     matcher = p.matcher,
@@ -244,10 +249,11 @@ fun toPolicySnapshot(p: com.ezhou.rotblock.policy.Policy): PolicySnapshot = Poli
     frictionSeconds = p.frictionSeconds,
     grayscale = p.grayscale,
     schedule = p.schedule.encode(),
+    members = p.members,
     poolSeconds = p.poolSeconds,
 )
 
-fun toAuditEventSnapshot(e: com.ezhou.rotblock.audit.AuditEvent): AuditEventSnapshot = AuditEventSnapshot(
+fun toAuditEventSnapshot(e: AuditEvent): AuditEventSnapshot = AuditEventSnapshot(
     id = e.id,
     tsMs = e.tsMs,
     type = e.type.name,

@@ -1,5 +1,6 @@
 package com.ezhou.rotblock
 
+import com.ezhou.rotblock.setup.isSameComponent
 import com.ezhou.rotblock.setup.shouldRestoreEnrolment
 import com.ezhou.rotblock.setup.withServiceEnrolled
 import org.junit.Assert.assertEquals
@@ -35,6 +36,13 @@ class AccessibilityEnrolmentTest {
     fun `case does not make a second copy of us`() {
         val shouty = US.uppercase()
         assertEquals(shouty, withServiceEnrolled(shouty, US))
+    }
+
+    @Test
+    fun `the short spelling of the class is still us`() {
+        val short = "com.ezhou.rotblock/.service.RotblockAccessibilityService"
+        assertEquals(short, withServiceEnrolled(short, US))
+        assertFalse(isSameComponent("com.example/.service.RotblockAccessibilityService", US))
     }
 
     @Test

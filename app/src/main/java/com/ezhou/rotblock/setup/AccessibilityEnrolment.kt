@@ -48,19 +48,19 @@ object AccessibilityEnrolment {
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
         )
         val merged = withServiceEnrolled(current, componentName(context))
-        if (merged == current) {
-            false
-        } else {
+        val missing = merged != current
+        if (missing) {
             Settings.Secure.putString(
                 resolver,
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
                 merged,
             )
-            // The list alone is not enough: Android reads this as the master switch, and a phone
-            // whose last accessibility service was rotblock has it sitting at 0.
-            Settings.Secure.putInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
-            true
         }
+        // The list alone is not enough: Android reads this as the master switch, and a phone
+        // whose last accessibility service was rotblock has it sitting at 0.
+        val switchedOff = Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 1
+        if (switchedOff) Settings.Secure.putInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+        missing || switchedOff
     }.getOrDefault(false)
 
     /**
@@ -127,12 +127,24 @@ fun shouldRestoreEnrolment(
  * It may only ever add rotblock. Removing or reordering somebody's screen reader would be a far
  * worse thing to do than the fault being repaired, and this is the only code in the app that could
  * — hence the untouched passthrough when we are already listed, rather than a rebuilt string that
- * happens to be equivalent. Case-insensitive to match how [isAccessibilityEnabled] reads the same
- * list back.
+ * happens to be equivalent.
  */
 fun withServiceEnrolled(current: String?, component: String): String {
     val existing = current.orEmpty()
     val entries = existing.split(':').filter { it.isNotBlank() }
-    if (entries.any { it.equals(component, ignoreCase = true) }) return existing
+    if (entries.any { isSameComponent(it, component) }) return existing
     return (entries + component).joinToString(":")
+}
+
+/**
+ * Whether two flattened component names name the same service. Android accepts the class written in
+ * full or relative to the package (`com.example/.Service`), and `adb shell settings put` is how the
+ * short form gets into the list.
+ */
+fun isSameComponent(a: String, b: String): Boolean = fullName(a).equals(fullName(b), ignoreCase = true)
+
+private fun fullName(component: String): String {
+    val pkg = component.substringBefore('/')
+    val cls = component.substringAfter('/', "")
+    return if (cls.startsWith('.')) "$pkg/$pkg$cls" else component
 }

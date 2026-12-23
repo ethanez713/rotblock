@@ -2,15 +2,16 @@ package com.ezhou.rotblock
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import com.ezhou.rotblock.audit.AuditLog
 import com.ezhou.rotblock.block.Grayscale
 import com.ezhou.rotblock.data.PendingChangeQueue
 import com.ezhou.rotblock.data.RotblockDatabase
 import com.ezhou.rotblock.data.SettingsRepository
+import com.ezhou.rotblock.insights.DailyRollup
 import com.ezhou.rotblock.pause.PauseController
 import com.ezhou.rotblock.quota.UsageLedger
-import com.ezhou.rotblock.insights.DailyRollup
 import com.ezhou.rotblock.setup.AccessibilityEnrolment
 import com.ezhou.rotblock.setup.EnforcementRevival
 import com.ezhou.rotblock.workout.WorkoutMode
@@ -43,15 +44,18 @@ object Rotblock {
         SupervisorJob() + Dispatchers.IO + CoroutineName("rotblock") + recordFailure,
     )
 
+    private val startedElapsedMs = SystemClock.elapsedRealtime()
+
     /**
-     * When this process started, near enough.
+     * How long this process has been up, near enough. Off the monotonic clock: a wall clock that
+     * moves would make a minute-old process look hours old.
      *
      * Read by the setup screen, which has to tell "the accessibility service is dead" from "the
      * accessibility service has not been bound *yet*" — the same condition a second apart, and only
      * one of them is worth alarming anyone about. Set on first touch of this object, which
      * [RotblockApp] does before anything else.
      */
-    val processStartedAtMs: Long = System.currentTimeMillis()
+    val processUptimeMs: Long get() = SystemClock.elapsedRealtime() - startedElapsedMs
 
     @Volatile private var db: RotblockDatabase? = null
     @Volatile private var settingsRepo: SettingsRepository? = null
@@ -61,7 +65,7 @@ object Rotblock {
     @Volatile private var queueRef: PendingChangeQueue? = null
 
     fun database(context: Context): RotblockDatabase =
-        db ?: synchronized(this) { db ?: RotblockDatabase.get(context).also { db = it } }
+        db ?: synchronized(this) { db ?: RotblockDatabase.open(context).also { db = it } }
 
     fun settings(context: Context): SettingsRepository =
         settingsRepo ?: synchronized(this) {

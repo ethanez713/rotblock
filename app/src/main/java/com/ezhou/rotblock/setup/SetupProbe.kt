@@ -11,7 +11,6 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
-import android.text.TextUtils
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.ezhou.rotblock.Rotblock
@@ -43,14 +42,14 @@ fun gatherSetupFacts(
     serviceConnected = EnforcementStatus.snapshot().connected,
     lastAliveMs = lastAliveMs(context),
     overlayGranted = Settings.canDrawOverlays(context),
-    notificationsGranted = hasNotificationPermission(context),
+    notificationsGranted = canPostNotifications(context),
     batteryUnrestricted = isBatteryUnrestricted(context),
     secureSettingsGranted = ContextCompat.checkSelfPermission(
         context,
         Manifest.permission.WRITE_SECURE_SETTINGS,
     ) == PackageManager.PERMISSION_GRANTED,
     installedFromStore = isInstalledFromStore(context),
-    processUptimeMs = nowMs - Rotblock.processStartedAtMs,
+    processUptimeMs = Rotblock.processUptimeMs,
     notificationReadoutWanted = settings.hudNotification,
     greyscaleRuleCount = policies.count { it.enabled && it.grayscale },
     packageName = context.packageName,
@@ -90,16 +89,12 @@ private fun rottedFeedsFrom(
  * switched off.
  */
 fun isAccessibilityEnabled(context: Context): Boolean {
-    val expected = ComponentName(context, RotblockAccessibilityService::class.java).flattenToString()
+    val rotblock = ComponentName(context, RotblockAccessibilityService::class.java).flattenToString()
     val enabled = Settings.Secure.getString(
         context.contentResolver,
         Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
     ) ?: return false
-    val splitter = TextUtils.SimpleStringSplitter(':').apply { setString(enabled) }
-    for (entry in splitter) {
-        if (entry.equals(expected, ignoreCase = true)) return true
-    }
-    return false
+    return enabled.split(':').any { isSameComponent(it, rotblock) }
 }
 
 /**
@@ -124,10 +119,9 @@ private fun hasNotificationListenerAccess(context: Context): Boolean = runCatchi
     NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 }.getOrDefault(false)
 
-fun hasNotificationPermission(context: Context): Boolean =
-    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-        PackageManager.PERMISSION_GRANTED
+/** The permission on Android 13 and up, and the app's notification switch on every version. */
+fun canPostNotifications(context: Context): Boolean =
+    NotificationManagerCompat.from(context).areNotificationsEnabled()
 
 private fun isBatteryUnrestricted(context: Context): Boolean = runCatching {
     val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -143,7 +137,7 @@ private fun lastAliveMs(context: Context): Long = runCatching {
  *
  * Android's "Restricted settings" only hides the accessibility switch for sideloaded apps, so on a
  * Play install the whole appops dance is noise -- and noise on a setup screen is what stops people
- * reading the part that matters.
+ * reading the part that matters. An APK opened from the phone names the system's own installer.
  */
 fun isInstalledFromStore(context: Context): Boolean = runCatching {
     val installer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -152,7 +146,7 @@ fun isInstalledFromStore(context: Context): Boolean = runCatching {
         @Suppress("DEPRECATION")
         context.packageManager.getInstallerPackageName(context.packageName)
     }
-    installer != null && installer != "com.android.shell" && installer != "adb"
+    installer != null && installer != "com.android.shell" && !installer.endsWith(".packageinstaller")
 }.getOrDefault(false)
 
 /** Where a [Fix.OpenSettings] actually goes. Null when this phone has no such screen. */

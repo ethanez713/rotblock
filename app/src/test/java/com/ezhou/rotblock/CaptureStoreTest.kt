@@ -96,14 +96,4 @@ class CaptureStoreTest {
 
         assertTrue(store.list().isEmpty())
     }
-
-    @Test
-    fun `append adds to an existing file without disturbing its start`() {
-        val store = CaptureStore(tmp.root)
-        val file = store.write(t0, "{\"a\":1}")
-
-        store.append(file, "\n// note")
-
-        assertEquals("{\"a\":1}\n// note", file.readText())
-    }
 }

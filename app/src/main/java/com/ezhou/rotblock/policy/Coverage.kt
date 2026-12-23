@@ -1,5 +1,8 @@
 package com.ezhou.rotblock.policy
 
+import com.ezhou.rotblock.quota.UsageLedger
+import com.ezhou.rotblock.quota.UsageSession
+
 /**
  * Indexes policies by what they cover rather than by what they are.
  *
@@ -26,3 +29,15 @@ fun websiteMatchersOf(policies: List<Policy>): List<String> {
         .map { it.removePrefix(prefix) }
         .distinct()
 }
+
+/**
+ * The time [policy] charges for a visit to [targetId]. A group's usage is the union of its
+ * members', which is why groups cost the ledger nothing: time is recorded against the target in
+ * front, so a minute on one site counts for its own rule and for every group holding it, at once.
+ */
+fun UsageLedger.sessionsCharged(policy: Policy, targetId: String, nowMs: Long): List<UsageSession> =
+    if (policy.kind == TargetKind.GROUP) {
+        policy.chargedTargets.flatMap { sessionsFor(it, nowMs) }
+    } else {
+        sessionsFor(targetId, nowMs)
+    }

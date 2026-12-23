@@ -48,11 +48,6 @@ class CaptureStore(private val dir: File) {
         return file
     }
 
-    /** Appends raw text to an existing capture file. */
-    fun append(file: File, text: String) {
-        file.appendText(text)
-    }
-
     /** Every capture on disk, newest first -- the names sort chronologically by construction. */
     fun list(): List<File> =
         (dir.listFiles { f -> f.isFile && f.name.startsWith("capture-") } ?: emptyArray())
@@ -72,8 +67,8 @@ class CaptureStore(private val dir: File) {
 
     companion object {
         /**
-         * External-app-private, not internal: still unreadable by other apps, but reachable from a
-         * computer with `adb pull /sdcard/Android/data/com.ezhou.rotblock/files/diagnostics/`,
+         * External-app-private, not internal: from Android 11 other apps still cannot read it (on
+         * Android 10 one holding the storage permission can), and it is reachable from a computer with `adb pull /sdcard/Android/data/com.ezhou.rotblock/files/diagnostics/`,
          * which is how a capture actually gets off the phone and in front of anyone debugging it.
          * Falls back to internal storage on the rare device with no external storage mounted.
          */
@@ -86,9 +81,8 @@ class CaptureStore(private val dir: File) {
         /**
          * When a capture was taken, read back off its own name.
          *
-         * The name rather than `lastModified()`, because the node dump is appended up to fifteen
-         * seconds after the file is created and a restore or a file-manager copy rewrites the
-         * mtime outright -- neither says anything about when the capture was taken.
+         * The name rather than `lastModified()`: a capture is written up to fifteen seconds after
+         * it was asked for, and a file-manager copy rewrites the mtime outright.
          *
          * A name that will not parse answers null and is therefore *kept*. Degrading toward
          * keeping a file we cannot identify is the only safe direction: the cost is one stale

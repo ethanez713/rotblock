@@ -35,17 +35,15 @@ object EnforcementRevival {
      */
     fun attemptRebind(context: Context): Boolean = runCatching {
         val pm = context.packageManager
-        val component = component(context)
-        pm.setComponentEnabledSetting(
-            component,
-            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-            PackageManager.DONT_KILL_APP,
-        )
-        pm.setComponentEnabledSetting(
-            component,
-            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-            PackageManager.DONT_KILL_APP,
-        )
+        try {
+            pm.setComponentEnabledSetting(
+                component(context),
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP,
+            )
+        } finally {
+            ensureEnabled(context)
+        }
     }.isSuccess
 
     /**

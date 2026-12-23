@@ -26,8 +26,8 @@ data class FeedProbe(val feedKey: String, val label: String, val looks: Int, val
 /**
  * How many inspections of the host app must go by with no match before a feed is called rotted.
  *
- * Inspections are debounced and rate-limited, so 50 is a good many visits rather than a good many
- * seconds of one.
+ * Enough that the feed has had a chance to be opened, and no more than that: it can be one long
+ * visit. [MIN_WINDOW_MS] is what asks for more than one day's silence.
  */
 const val MIN_LOOKS = 50
 

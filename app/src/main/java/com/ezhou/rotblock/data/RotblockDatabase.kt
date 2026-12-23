@@ -98,10 +98,9 @@ abstract class RotblockDatabase : RoomDatabase() {
     abstract fun dailyUsageDao(): DailyUsageDao
 
     companion object {
-        @Volatile private var instance: RotblockDatabase? = null
-
-        fun get(context: Context): RotblockDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(
+        /** One per process: [com.ezhou.rotblock.Rotblock.database] holds it. */
+        fun open(context: Context): RotblockDatabase =
+            Room.databaseBuilder(
                 context.applicationContext,
                 RotblockDatabase::class.java,
                 "rotblock.db",
@@ -111,7 +110,5 @@ abstract class RotblockDatabase : RoomDatabase() {
                 // rather than silently wipe months of history on the phone.
                 .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
-                .also { instance = it }
-        }
     }
 }

@@ -158,7 +158,7 @@ internal class DiagnosticsCapture(
         val decision = verdict?.let { toDecisionSnapshot(it.decision) }
         return CaptureInput(
             capturedAtMs = now,
-            processUptimeMs = now - Rotblock.processStartedAtMs,
+            processUptimeMs = Rotblock.processUptimeMs,
             versionName = appInfo.first,
             versionCode = appInfo.second,
             manufacturer = Build.MANUFACTURER,

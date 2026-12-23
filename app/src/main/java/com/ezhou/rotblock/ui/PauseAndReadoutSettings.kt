@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.ezhou.rotblock.Rotblock
 import com.ezhou.rotblock.data.RotblockSettings
 import com.ezhou.rotblock.setup.blocking
-import com.ezhou.rotblock.setup.hasNotificationPermission
+import com.ezhou.rotblock.setup.canPostNotifications
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -154,7 +154,7 @@ internal fun CountdownControls(settings: RotblockSettings) {
         label = "Countdown as a notification",
         checked = settings.hudNotification,
         onChange = { on ->
-            if (on && !hasNotificationPermission(context)) {
+            if (on && !canPostNotifications(context)) {
                 requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             }
             scope.launch { Rotblock.settings(context).setHudNotification(on) }
