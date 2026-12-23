@@ -57,7 +57,6 @@ class EscapeController(
     private fun performGlobalAction(action: Int) = actions.performGlobalAction(action)
     private fun startActivity(intent: Intent) = actions.startActivity(intent)
 
-
     /**
      * How to get out of a block that covers more than it forbids.
      *
@@ -107,13 +106,13 @@ class EscapeController(
         }
         return Escape(label) {
             leave()
-            noteEscaped(targetId)
+            noteEscaped()
             verifyEscaped(targetId, System.currentTimeMillis())
         }
     }
 
     /**
-     * An escape just moved the browser off [targetId], or is about to -- the page [visits] still
+     * An escape just moved the browser off its page, or is about to -- the page [visits] still
      * remembers is stale evidence, not merely unconfirmed.
      *
      * Positively forgetting rather than leaving the memory alone: the whole reason [VisitMemory]
@@ -122,7 +121,7 @@ class EscapeController(
      * deliberately left untouched -- [verifyEscaped] reads it to decide whether the escape actually
      * took, and that proof must not be disturbed by the same call that triggers it.
      */
-    fun noteEscaped(targetId: String) {
+    fun noteEscaped() {
         currentPackage()?.let { forgetVisit(it) }
         // Whatever is still held is now an assumption again -- it may keep being enforced, since a
         // page you scroll does not clear a block, but it may not throw up a countdown for a page

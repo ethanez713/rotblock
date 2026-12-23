@@ -2,7 +2,6 @@ package com.ezhou.rotblock.block
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -83,7 +82,13 @@ private const val CLOSE_LABEL = "Close this app"
  * and view-model owners by hand -- three more things that can throw on a code path whose whole
  * job is to be reliable. The main app UI is Compose; this one screen is not.
  */
-class BlockOverlay(private val context: Context) {
+class BlockOverlay(
+    private val context: Context,
+    /** Taps arrive straight from the window, outside every entry point the service guards. */
+    private val guard: (where: String, block: () -> Unit) -> Unit,
+    /** Returns false when the launcher could not be asked for, and the block must stay up. */
+    private val leaveApp: () -> Boolean,
+) {
 
     private val windowManager =
         context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -91,31 +96,34 @@ class BlockOverlay(private val context: Context) {
 
     private var root: View? = null
     private var countdownView: TextView? = null
-    private var statsColumn: LinearLayout? = null
     private var targetClocks: HourClocksView? = null
     private var targetLabelView: TextView? = null
     private var compareHeadView: TextView? = null
-    private var compareSubView: TextView? = null
     private var allLabelView: TextView? = null
     private var allClocks: HourClocksView? = null
     private var allCompareHeadView: TextView? = null
-    private var allCompareSubView: TextView? = null
     private var dayBars: DayBarsView? = null
     private var liftsAtMs: Long? = null
     private var liftReason: BlockReason? = null
 
-    /** The escape the visible screen was built with, so a changed one forces a rebuild. */
-    private var shownEscapeLabel: String? = null
+    private var escape: Escape? = null
     private var shownTargetId: String = ""
     private var onPauseRequested: (() -> Unit)? = null
 
     val isShowing: Boolean get() = root != null
 
-    private val tick = object : Runnable {
-        override fun run() {
-            updateCountdown()
-            handler.postDelayed(this, 1_000)
-        }
+    /** Whether what is up is [BlockSelfTest]'s screen rather than a real block. */
+    var isSelfTest: Boolean = false
+        private set
+
+    private val tick = Runnable { tickCountdown() }
+
+    /** Re-armed only while there is a lift time still to reach. */
+    private fun tickCountdown() {
+        handler.removeCallbacks(tick)
+        updateCountdown()
+        val lifts = liftsAtMs ?: return
+        if (lifts > System.currentTimeMillis()) handler.postDelayed(tick, 1_000)
     }
 
     /**
@@ -140,12 +148,9 @@ class BlockOverlay(private val context: Context) {
         singleAction: Boolean = false,
         targetId: String = "",
     ): Boolean {
-        // Text can be swapped in place; the way out cannot. A block screen that stays up while the
-        // target changes underneath it -- a website block replaced by an app block on the same
-        // screen -- would otherwise keep the previous escape's button *and its closure*, so the
-        // main button would try to move a browser that is no longer what you are in. Before the
-        // fields below are set, because tearing down clears them.
-        if (root != null && escape?.label != shownEscapeLabel) hide()
+        // Text can be swapped in place; which buttons there are cannot. Before the fields below
+        // are set, because tearing down clears them.
+        if (root != null && (escape?.label != this.escape?.label || singleAction != isSelfTest)) hide()
         // A text-swap for a different target (same escape kind) clears any stale stats — the async
         // load for the new target will arrive shortly and fill them in.
         if (root != null && targetId != shownTargetId) {
@@ -156,6 +161,8 @@ class BlockOverlay(private val context: Context) {
         this.liftsAtMs = liftsAtMs
         this.liftReason = reason
         this.onPauseRequested = onPauseRequested
+        this.escape = escape
+        this.isSelfTest = singleAction
         if (root != null) {
             updateTexts(label, reason)
             return true
@@ -166,7 +173,7 @@ class BlockOverlay(private val context: Context) {
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
-            overlayType(),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             // Not FLAG_NOT_TOUCHABLE: the point is to swallow taps aimed at the app underneath.
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -186,12 +193,12 @@ class BlockOverlay(private val context: Context) {
         return try {
             windowManager.addView(view, params)
             root = view
-            shownEscapeLabel = escape?.label
-            handler.post(tick)
+            tickCountdown()
             true
         } catch (t: Throwable) {
             root = null
             countdownView = null
+            isSelfTest = false
             clearStatViews()
             false
         }
@@ -202,7 +209,8 @@ class BlockOverlay(private val context: Context) {
         root = null
         countdownView = null
         clearStatViews()
-        shownEscapeLabel = null
+        escape = null
+        isSelfTest = false
         shownTargetId = ""
         liftsAtMs = null
         liftReason = null
@@ -253,27 +261,16 @@ class BlockOverlay(private val context: Context) {
     }
 
     private fun clearStatViews() {
-        statsColumn = null
         targetClocks = null
         targetLabelView = null
         compareHeadView = null
-        compareSubView = null
         allLabelView = null
         allClocks = null
         allCompareHeadView = null
-        allCompareSubView = null
         dayBars = null
     }
 
     private fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(context)
-
-    private fun overlayType(): Int =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
-        }
 
     private var titleView: TextView? = null
     private var reasonView: TextView? = null
@@ -329,7 +326,7 @@ class BlockOverlay(private val context: Context) {
             }
             addView(countdownView)
 
-            statsColumn = LinearLayout(context).apply {
+            val statsColumn = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(0, dp(10), 0, 0)
@@ -348,7 +345,6 @@ class BlockOverlay(private val context: Context) {
                 addView(spacer(dp(6)))
                 val (tHead, tSub) = compareViews(ds, mono, monoMed, 17f, 12f)
                 compareHeadView = tHead
-                compareSubView = tSub
                 addView(tHead)
                 addView(tSub)
                 addView(hairline(ds))
@@ -368,7 +364,6 @@ class BlockOverlay(private val context: Context) {
                 addView(spacer(dp(6)))
                 val (aHead, aSub) = compareViews(ds, mono, monoMed, 13f, 11f)
                 allCompareHeadView = aHead
-                allCompareSubView = aSub
                 addView(aHead)
                 addView(aSub)
                 addView(hairline(ds))
@@ -392,12 +387,15 @@ class BlockOverlay(private val context: Context) {
             // because closing it alone strands you -- it reopens on the same page and blocks
             // again. For an app there is nothing narrower to leave, so leaving *is* closing it.
             addView(
+                // The field and not the parameter: this screen is reused when the block moves to
+                // another target with the same buttons, and the button has to move with it.
                 primaryButton(escape?.label ?: CLOSE_LABEL, ds) {
-                    if (escape == null) {
+                    val current = this@BlockOverlay.escape
+                    if (current == null) {
                         goHome()
                     } else {
                         hide()
-                        escape.action()
+                        current.action()
                     }
                 },
             )
@@ -494,7 +492,7 @@ class BlockOverlay(private val context: Context) {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             )
             isClickable = true
-            setOnClickListener { onClick() }
+            setOnClickListener { guard("blockScreenTap", onClick) }
         }
 
     /** Text that is tappable and does not pretend to be a button. Padded to stay reachable. */
@@ -513,13 +511,13 @@ class BlockOverlay(private val context: Context) {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             )
             isClickable = true
-            setOnClickListener { onClick() }
+            setOnClickListener { guard("blockScreenTap", onClick) }
         }
 
     private fun updateTexts(label: String, reason: BlockReason) {
         titleView?.text = label
         reasonView?.text = reasonText(reason)
-        updateCountdown()
+        tickCountdown()
     }
 
     private fun reasonText(reason: BlockReason): String = when (reason) {
@@ -558,12 +556,7 @@ class BlockOverlay(private val context: Context) {
     }
 
     private fun goHome() {
-        context.startActivity(
-            Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_HOME)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-        hide()
+        if (leaveApp()) hide()
     }
 
     private fun spacer(height: Int) = View(context).apply {

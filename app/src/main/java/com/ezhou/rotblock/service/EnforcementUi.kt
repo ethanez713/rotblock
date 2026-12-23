@@ -96,7 +96,11 @@ class EnforcementUi(
         pauseHudDismissedThisSession = false
     }
 
-    private val overlay = BlockOverlay(context)
+    private val overlay = BlockOverlay(
+        context,
+        guard = ::guard,
+        leaveApp = { performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME) },
+    )
 
     private val hud = TimerHud(
         context,
@@ -250,7 +254,7 @@ class EnforcementUi(
      * is what [verifyEscaped] compares against `currentTargetId`.
      */
     fun showBlock(policy: Policy, targetId: String, decision: Decision.Blocked) {
-        val firstAppearance = !overlay.isShowing
+        val firstAppearance = !overlay.isShowing || overlay.isSelfTest
         if (firstAppearance) {
             audit().record(
                 AuditType.BLOCK_SHOWN,
@@ -316,16 +320,17 @@ class EnforcementUi(
             singleAction = true,
         )
         if (shown) {
-            handler.postDelayed(
-                { guard("blockSelfTestTimeout") { endBlockSelfTest() } },
-                BlockSelfTest.TIMEOUT_MS,
-            )
+            handler.postDelayed(selfTestTimeout, BlockSelfTest.TIMEOUT_MS)
         }
         return shown
     }
 
+    private val selfTestTimeout = Runnable { guard("blockSelfTestTimeout") { endBlockSelfTest() } }
+
+    /** A real block may have replaced the test since it went up, and that one is not ours to hide. */
     fun endBlockSelfTest() {
-        overlay.hide()
+        handler.removeCallbacks(selfTestTimeout)
+        if (overlay.isSelfTest) overlay.hide()
         BlockSelfTest.ended()
     }
 
@@ -386,7 +391,6 @@ class EnforcementUi(
 
     private fun launchPauseRequest(targetId: String) {
         guard("launchPauseRequest") {
-            overlay.hide()
             // The scope selector needs the thing on screen and every group covering it: the target's
             // own name (not the blocking rule's, which may be a group), and each covering group's id,
             // label and members so "pause the whole group" can be offered as a rung.
@@ -396,10 +400,6 @@ class EnforcementUi(
             val groups = covering.filter { it.kind == TargetKind.GROUP }
             startActivity(
                 Intent(context, PauseRequestActivity::class.java)
-                    // No CLEAR_TASK: the activity is singleTask, so a second request while a
-                    // cooldown is already running reaches the live instance through onNewIntent
-                    // instead of destroying and recreating it -- which is what lets the cooldown
-                    // keep counting rather than restarting from the top on a repeat tap.
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     .putExtra(PauseRequestActivity.EXTRA_TARGET_ID, targetId)
                     .putExtra(PauseRequestActivity.EXTRA_TARGET_LABEL, targetLabel)
@@ -410,6 +410,8 @@ class EnforcementUi(
                         ArrayList(groups.map { Policy.encodeMembers(it.members) }),
                     ),
             )
+            // Last, so a launch that throws leaves the block where it was.
+            overlay.hide()
         }
     }
 }
