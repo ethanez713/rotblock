@@ -59,7 +59,7 @@ sealed interface Decision {
  * [governing] is the policy the answer is *about* -- the one blocking, or the one with least time
  * left -- and is what the block screen and the countdown are labelled with. It is null only when
  * no policy covers the target at all. [grayscale] and [frictionSeconds] are separate from it
- * because they are the union across every live policy rather than a property of one: two rules can
+ * because they combine by their own rule ([PolicyEngine.MergeStrategy.OWN_WINS]): two policies can
  * cover a page while only the other one wants the colour drained.
  */
 data class Verdict(
@@ -330,9 +330,7 @@ object PolicyEngine {
 
     /** Countable time on the target since the day began: every visit, not only over-quota ones. */
     fun poolUsedMs(sessions: List<UsageSession>, dayStartMs: Long, nowMs: Long): Long =
-        sessions.filter { it.countsTowardQuota }.sumOf { s ->
-            (minOf(s.endMs, nowMs) - maxOf(s.startMs, dayStartMs)).coerceAtLeast(0L)
-        }
+        RollingQuota.usedInWindow(sessions.filter { it.countsTowardQuota }, nowMs, nowMs - dayStartMs)
 
     private data class Behaviour(val grayscale: Boolean, val frictionSeconds: Int, val frictionFrom: Policy?)
 

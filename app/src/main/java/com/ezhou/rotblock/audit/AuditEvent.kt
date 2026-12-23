@@ -12,7 +12,6 @@ import androidx.room.PrimaryKey
  */
 enum class AuditType {
     POLICY_CREATED,
-    POLICY_DELETED,
     POLICY_STRENGTHENED,
     WEAKENING_QUEUED,
     WEAKENING_APPLIED,
@@ -23,7 +22,6 @@ enum class AuditType {
     COOLDOWN_STARTED,
     COOLDOWN_ABANDONED,
     EMERGENCY_SKIP,
-    QUOTA_EXHAUSTED,
     BLOCK_SHOWN,
 
     /**

@@ -762,7 +762,6 @@ private fun AuditType.tint(): Color = when (this) {
     AuditType.PAUSE_STARTED,
     AuditType.WEAKENING_QUEUED,
     AuditType.WEAKENING_APPLIED,
-    AuditType.POLICY_DELETED,
     AuditType.SERVICE_DISABLED,
     -> MaterialTheme.colorScheme.error
 
@@ -782,7 +781,6 @@ private fun AuditType.isRelaxation(): Boolean = when (this) {
     AuditType.EMERGENCY_SKIP,
     AuditType.PAUSE_STARTED,
     AuditType.WEAKENING_APPLIED,
-    AuditType.POLICY_DELETED,
     AuditType.SERVICE_DISABLED,
     -> true
 

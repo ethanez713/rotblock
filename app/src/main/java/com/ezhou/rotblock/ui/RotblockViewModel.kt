@@ -379,9 +379,7 @@ class RotblockViewModel(app: Application) : AndroidViewModel(app) {
             totalPauseMinutes = pauses.sumOf { (it.durationSeconds ?: 0) } / 60,
             emergencyCount = emergencies.size,
             pauseCount = pauses.size,
-            weakeningCount = events.count {
-                it.type == AuditType.WEAKENING_QUEUED || it.type == AuditType.POLICY_DELETED
-            },
+            weakeningCount = events.count { it.type == AuditType.WEAKENING_APPLIED },
         )
     }
 

@@ -59,7 +59,7 @@ class EvaluationRate(private val thresholdPerSecond: Int = STORM_EVALUATIONS_PER
     private var stormEvaluations = 0
 
     /** Whether a storm is currently in progress, for diagnostics. */
-    val storming: Boolean get() = stormBeganAtMs != null
+    internal val storming: Boolean get() = stormBeganAtMs != null
 
     /**
      * Counts one evaluation and says whether that changed anything.
