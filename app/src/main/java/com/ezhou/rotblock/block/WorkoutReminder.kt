@@ -5,7 +5,6 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
@@ -31,23 +30,19 @@ class WorkoutReminder(private val context: Context) {
 
     private var root: LinearLayout? = null
 
-    val isShowing: Boolean get() = root != null
-
     /**
-     * Returns false when the reminder could not be shown -- almost always a missing "display over
-     * other apps" grant. Unlike a real block, there is no fallback kick-out: a nudge that fails to
-     * appear just means the interval elapses again unspent, since [show]'s caller only advances
-     * the next-due deadline on a true result.
+     * Does nothing without the "display over other apps" grant. Unlike a real block there is no
+     * fallback kick-out: a nudge that cannot appear is a nudge missed.
      */
-    fun show(onResume: () -> Unit, onSnooze: () -> Unit): Boolean {
-        if (root != null) return true
-        if (!canDrawOverlays()) return false
+    fun show(onResume: () -> Unit, onSnooze: () -> Unit) {
+        if (root != null) return
+        if (!Settings.canDrawOverlays(context)) return
 
         val view = buildView(onResume, onSnooze)
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
-            overlayType(),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             // Deliberately not focusable, same as BlockOverlay: a focusable overlay would steal
             // focus from whatever app is underneath and break typing in it mid-sentence. Back
             // therefore reaches the app rather than this window, which is why both ways out below
@@ -58,14 +53,7 @@ class WorkoutReminder(private val context: Context) {
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.CENTER }
 
-        return try {
-            windowManager.addView(view, params)
-            root = view
-            true
-        } catch (t: Throwable) {
-            root = null
-            false
-        }
+        runCatching { windowManager.addView(view, params) }.onSuccess { root = view }
     }
 
     fun hide() {
@@ -73,16 +61,6 @@ class WorkoutReminder(private val context: Context) {
         root = null
         runCatching { windowManager.removeView(view) }
     }
-
-    private fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(context)
-
-    private fun overlayType(): Int =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
-        }
 
     private fun buildView(onResume: () -> Unit, onSnooze: () -> Unit): LinearLayout {
         val pad = dp(28)
@@ -115,7 +93,7 @@ class WorkoutReminder(private val context: Context) {
             addView(spacer(dp(10)))
 
             addView(TextView(context).apply {
-                text = "You have been on your phone for a few minutes."
+                text = "Your workout is still running."
                 setTextColor(Color.parseColor("#B6BCC4"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 gravity = Gravity.CENTER

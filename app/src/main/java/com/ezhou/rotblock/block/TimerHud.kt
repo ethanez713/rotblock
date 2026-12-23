@@ -11,7 +11,6 @@ import android.graphics.Path
 import android.graphics.PathMeasure
 import android.graphics.PixelFormat
 import android.graphics.RectF
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -120,7 +119,6 @@ class TimerHud(
     private var params: WindowManager.LayoutParams? = null
 
     private var dismissTarget: DismissTargetView? = null
-    private var dismissTargetParams: WindowManager.LayoutParams? = null
 
     private var snapAnimator: ValueAnimator? = null
 
@@ -136,8 +134,6 @@ class TimerHud(
     /** Epoch ms the allowance runs out. The ring counts to this rather than from a stored number. */
     private var deadlineMs = 0L
     private var quotaMs = 1L
-
-    val isShowing: Boolean get() = view != null
 
     /**
      * Redraws once a second while visible, and only while visible.
@@ -192,10 +188,7 @@ class TimerHud(
         val layoutParams = WindowManager.LayoutParams(
             size,
             size,
-            overlayType(),
-            // FLAG_NOT_TOUCHABLE is gone: a drag is now a gesture this window claims. See the
-            // class doc for why FLAG_NOT_FOCUSABLE stays regardless -- the app underneath must
-            // keep input focus and the IME through all of this.
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
@@ -326,7 +319,7 @@ class TimerHud(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (!isDragging) return // A tap: no dismiss, no snap, nothing moved.
                 isDragging = false
-                val dismiss = isOverTarget
+                val dismiss = isOverTarget && event.actionMasked == MotionEvent.ACTION_UP
                 hideDismissTarget()
                 if (dismiss) {
                     // No onMoved here. While isOverTarget is true, ACTION_MOVE has been overwriting
@@ -376,7 +369,7 @@ class TimerHud(
         val layoutParams = WindowManager.LayoutParams(
             size,
             size,
-            overlayType(),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             // Purely visual: it must never itself eat a touch, or a drag ending anywhere near the
             // bottom of the screen would stop reaching the ring's own window underneath it.
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -390,18 +383,15 @@ class TimerHud(
         try {
             windowManager.addView(target, layoutParams)
             dismissTarget = target
-            dismissTargetParams = layoutParams
             target.animate().alpha(1f).setDuration(DISMISS_TARGET_FADE_MS).start()
         } catch (t: Throwable) {
             dismissTarget = null
-            dismissTargetParams = null
         }
     }
 
     private fun hideDismissTarget() {
         val target = dismissTarget ?: return
         dismissTarget = null
-        dismissTargetParams = null
         isOverTarget = false
         runCatching { windowManager.removeView(target) }
     }
@@ -420,14 +410,6 @@ class TimerHud(
         ring.label = shortDuration(remaining)
         ring.invalidate()
     }
-
-    private fun overlayType(): Int =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
-        }
 
     private fun dp(value: Int): Int =
         (value * context.resources.displayMetrics.density).toInt()

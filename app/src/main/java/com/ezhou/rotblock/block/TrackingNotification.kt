@@ -1,16 +1,12 @@
 package com.ezhou.rotblock.block
 
-import android.Manifest
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import com.ezhou.rotblock.R
 
 private const val CHANNEL_ID = "tracking"
@@ -39,6 +35,11 @@ class TrackingNotification(private val context: Context) {
 
     private val manager = NotificationManagerCompat.from(context)
 
+    /** A killed process leaves its last one posted, counting for a session that is over. */
+    init {
+        runCatching { manager.cancel(NOTIFICATION_ID) }
+    }
+
     private var channelReady = false
     private var shownLabel: String? = null
     private var shownDeadlineMs = 0L
@@ -50,20 +51,22 @@ class TrackingNotification(private val context: Context) {
      * asks for the grant there, and a service whose only job is to keep running does not throw over
      * a notification.
      */
+    @SuppressLint("MissingPermission") // areNotificationsEnabled covers it, and lint cannot see that.
     fun show(label: String, deadlineMs: Long) {
-        if (!allowed()) return
+        if (!manager.areNotificationsEnabled()) return
         if (label == shownLabel && kotlin.math.abs(deadlineMs - shownDeadlineMs) < DEADLINE_SLACK_MS) {
             return
         }
         ensureChannel()
 
-        val open = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, com.ezhou.rotblock.ui.MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
+            PendingIntent.getActivity(
+                context,
+                0,
+                it,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_tile_rotblock)
@@ -96,24 +99,17 @@ class TrackingNotification(private val context: Context) {
         runCatching { manager.cancel(NOTIFICATION_ID) }
     }
 
-    private fun allowed(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
-
     private fun ensureChannel() {
         if (channelReady) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Time remaining",
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply {
-                description = "Shows what is left of an allowance while you are using the app it covers."
-                setShowBadge(false)
-            }
-            runCatching { manager.createNotificationChannel(channel) }
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Time remaining",
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = "Shows what is left of an allowance while you are using the app it covers."
+            setShowBadge(false)
         }
+        runCatching { manager.createNotificationChannel(channel) }
         channelReady = true
     }
 }

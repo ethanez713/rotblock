@@ -32,7 +32,6 @@ class WorkoutCoordinator(
     private fun reEvaluate() = hooks.reEvaluate()
     private fun launchIntent(packageName: String) = hooks.launchIntent(packageName)
     private fun startActivity(intent: Intent) = actions.startActivity(intent)
-    private fun soonestMs(a: Long?, b: Long?) = hooks.soonest(a, b)
 
     private val reminder = WorkoutReminder(context)
 
@@ -107,7 +106,8 @@ class WorkoutCoordinator(
             return
         }
         if (nowMs < nextReminderAtMs) return
-        if (showWorkoutReminder()) nextReminderAtMs = nowMs + WorkoutMode.reminderMs
+        showWorkoutReminder()
+        nextReminderAtMs = nowMs + WorkoutMode.reminderMs
     }
 
     /**
@@ -115,7 +115,7 @@ class WorkoutCoordinator(
      * end. The primary action gets you back to what you chose to do; the quiet one is the way
      * out, same ranking as the block screen's and for the same reason.
      */
-    private fun showWorkoutReminder(): Boolean = reminder.show(
+    private fun showWorkoutReminder() = reminder.show(
         onResume = { guard("workoutReminderResume") { reminder.hide(); launchWorkoutApp() } },
         onSnooze = {
             guard("workoutReminderSnooze") {
@@ -166,7 +166,10 @@ class WorkoutCoordinator(
      * The next moment workout mode changes what is on screen: the cap lapsing, or a reminder
      * coming due. Callers must run this after [refreshWorkoutReminder] has already run for the
      * same pass, so [nextReminderAtMs] reflects the current away-time rather than the last one.
+     *
+     * A reminder already due is one a cover is holding back. The cover going away re-evaluates, so
+     * there is no deadline to wake for, and naming one would tick every second until it did.
      */
     fun workoutDeadlineMs(nowMs: Long): Long? =
-        soonestMs(WorkoutMode.activeUntilMs(nowMs), nextReminderAtMs.takeIf { it > 0L })
+        listOfNotNull(WorkoutMode.activeUntilMs(nowMs), nextReminderAtMs.takeIf { it > nowMs }).minOrNull()
 }
