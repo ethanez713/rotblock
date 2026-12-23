@@ -204,11 +204,10 @@ class PolicyGroupTest {
 
     @Test
     fun `a disabled group is not in the fold at all`() {
-        val usage = mapOf(REDDIT to listOf(UsageSession(now - 30 * MIN, now - 20 * MIN)))
+        val spent = mapOf(REDDIT to listOf(UsageSession(now - 30 * MIN, now - 20 * MIN)))
         // Callers filter on enabled before folding, but the engine must agree if one slips through.
-        val v = verdict(listOf(group(180, listOf(REDDIT), enabled = false)))
-        assertTrue(v.decision is Decision.Allow)
-        assertTrue(usage.isNotEmpty())
+        assertTrue(verdict(listOf(group(180, listOf(REDDIT))), spent).decision is Decision.Blocked)
+        assertTrue(verdict(listOf(group(180, listOf(REDDIT), enabled = false)), spent).decision is Decision.Allow)
     }
 
     @Test

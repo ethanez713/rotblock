@@ -1,5 +1,6 @@
 package com.ezhou.rotblock.block
 
+import android.annotation.SuppressLint
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -57,6 +58,7 @@ class Grayscale(private val context: Context) {
         if (prefs.getBoolean(PREF_ACTIVE, false)) restore()
     }
 
+    @SuppressLint("ApplySharedPref")
     fun enable() {
         if (active || !isAvailable) return
         try {
@@ -82,6 +84,7 @@ class Grayscale(private val context: Context) {
         }
     }
 
+    @SuppressLint("ApplySharedPref")
     fun restore() {
         if (!prefs.getBoolean(PREF_ACTIVE, false)) {
             active = false

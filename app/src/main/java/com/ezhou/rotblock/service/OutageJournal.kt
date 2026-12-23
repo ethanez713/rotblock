@@ -1,5 +1,6 @@
 package com.ezhou.rotblock.service
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.SystemClock
 import com.ezhou.rotblock.audit.AuditLog
@@ -68,6 +69,7 @@ class OutageJournal(
      * stamped at the moment it happened rather than the moment it was noticed -- the same
      * approach as a lapsed pause.
      */
+    @SuppressLint("ApplySharedPref")
     fun reportPreviousOutage() {
         val prefs = context.getSharedPreferences(OUTAGE_PREFS, Context.MODE_PRIVATE)
         val downSince = prefs.getLong(KEY_DOWN_SINCE, 0L)
@@ -104,6 +106,7 @@ class OutageJournal(
         )
     }
 
+    @SuppressLint("ApplySharedPref")
     fun noteDown(nowMs: Long, reason: String) {
         // onUnbind and onDestroy both land here; keep the first timestamp, which is when
         // enforcement actually stopped.

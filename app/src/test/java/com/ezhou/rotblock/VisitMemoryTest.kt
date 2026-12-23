@@ -65,6 +65,7 @@ class VisitMemoryTest {
         repeat(200) { memory.remember("pkg$it", "web:site$it.com") }
         memory.remember(sbrowser, "web:reddit.com")
         assertEquals("web:reddit.com", memory.resume(sbrowser))
+        assertTrue(memory.snapshot().size <= 33)
     }
 }
 

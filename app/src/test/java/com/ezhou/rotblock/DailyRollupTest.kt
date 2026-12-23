@@ -1,12 +1,12 @@
 package com.ezhou.rotblock
 
 import com.ezhou.rotblock.insights.DailyRollup
+import java.util.Calendar
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Calendar
-import java.util.TimeZone
 
 private val UTC: TimeZone = TimeZone.getTimeZone("UTC")
 private val NEW_YORK: TimeZone = TimeZone.getTimeZone("America/New_York")

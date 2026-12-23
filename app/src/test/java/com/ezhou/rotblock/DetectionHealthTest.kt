@@ -85,10 +85,10 @@ class DetectionHealthTest {
 
     @Test
     fun `an unreadable tally decodes to no alarm rather than throwing`() {
-        for (junk in listOf("", "   ", "not a tally", "abc|x=1|y=2", "1|2", "1|x=|y=2")) {
-            val decoded = DetectionCounters.decode(junk)
-            assertTrue("'$junk' should not produce probes", decoded.probes(emptyList()).isEmpty())
+        for (junk in listOf("", "   ", "not a tally", "abc|x=1|y=2", "1|2")) {
+            assertEquals("'$junk'", DetectionCounters(), DetectionCounters.decode(junk))
         }
+        assertEquals(DetectionCounters(windowStartMs = 1).withHit("y"), DetectionCounters.decode("1|x=|y=1"))
         assertEquals(DetectionCounters(), DetectionCounters.decode(null))
     }
 

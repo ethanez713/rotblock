@@ -5,19 +5,19 @@ import com.ezhou.rotblock.insights.DayBucket
 import com.ezhou.rotblock.insights.ForegroundEvent
 import com.ezhou.rotblock.insights.ForegroundEventType
 import com.ezhou.rotblock.insights.TargetSession
-import com.ezhou.rotblock.insights.excludedPackages
 import com.ezhou.rotblock.insights.assembleBuckets
-import com.ezhou.rotblock.insights.bucketStoredDays
 import com.ezhou.rotblock.insights.bucketByDay
-import org.junit.Assert.assertTrue
+import com.ezhou.rotblock.insights.bucketStoredDays
+import com.ezhou.rotblock.insights.excludedPackages
 import com.ezhou.rotblock.insights.foregroundSessions
 import com.ezhou.rotblock.insights.mergeUsageDay
 import com.ezhou.rotblock.insights.rollCompletedDays
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
 import java.util.Calendar
 import java.util.TimeZone
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 private val UTC: TimeZone = TimeZone.getTimeZone("UTC")
 private const val MIN = 60_000L

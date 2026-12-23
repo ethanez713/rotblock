@@ -24,4 +24,4 @@ jobs:
           java-version: 17
           cache: gradle
 
-      - run: ./gradlew --no-daemon testDebugUnitTest
+      - run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug

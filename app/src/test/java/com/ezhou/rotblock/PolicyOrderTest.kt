@@ -101,8 +101,7 @@ class PolicyOrderTest {
     }
 
     @Test
-    fun `a disabled rule still outranks one that forbids nothing at all`() {
-        // Both score zero, so only the enabled-first key separates them.
+    fun `a disabled rule sorts below even one that forbids nothing at all`() {
         val list = listOf(
             policy("Off", enabled = false),
             policy("Unlimited", quotaSeconds = 7_200, windowSeconds = 3_600),
@@ -115,14 +114,13 @@ class PolicyOrderTest {
 
     @Test
     fun `a hard block outranks a quota it ties with`() {
-        // A quota of the whole window scores 0, so pick a tie that is reachable: both these cover
-        // the same hours and forbid everything in them.
+        // Named so that falling through to the name would put them the other way round.
         val list = listOf(
-            policy("Quota", quotaSeconds = 1, windowSeconds = 86_400),
-            policy("Absolute"),
+            policy("A zero allowance", quotaSeconds = 0),
+            policy("Hard block"),
         )
         assertEquals(
-            listOf("Absolute", "Quota"),
+            listOf("Hard block", "A zero allowance"),
             list.sortedFor(PolicySort.STRICTEST, emptyMap()).map { it.label },
         )
     }

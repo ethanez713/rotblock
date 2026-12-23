@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.os.Build
 import android.os.Handler
+import androidx.annotation.RequiresApi
 import com.ezhou.rotblock.block.Escape
 import com.ezhou.rotblock.block.escapeLabelFor
 import com.ezhou.rotblock.browser.BrowserRegistry
@@ -198,6 +199,7 @@ class EscapeController(
      * before [escapeIntent] because it is what actually worked against Samsung Internet's
      * rejection of that intent -- see [typeEscape].
      */
+    @RequiresApi(Build.VERSION_CODES.R)
     private fun typeEscapeInBrowser(browser: String): Boolean {
         val spec = BrowserRegistry.specFor(browser) ?: return false
         val root = rootInActiveWindow() ?: return false

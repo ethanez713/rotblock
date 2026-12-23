@@ -4,10 +4,10 @@ import com.ezhou.rotblock.browser.BrowserRegistry
 import com.ezhou.rotblock.browser.WebMatcher
 import com.ezhou.rotblock.service.ASSUMED_SHADE_PACKAGE
 import com.ezhou.rotblock.service.Inspected
+import com.ezhou.rotblock.service.WindowStateRoute
 import com.ezhou.rotblock.service.canDumpWindow
 import com.ezhou.rotblock.service.classifyInspection
 import com.ezhou.rotblock.service.dumpStatus
-import com.ezhou.rotblock.service.WindowStateRoute
 import com.ezhou.rotblock.service.shouldAdoptActiveWindow
 import com.ezhou.rotblock.service.shouldRearmFromEvent
 import com.ezhou.rotblock.service.shouldRecheckForeground

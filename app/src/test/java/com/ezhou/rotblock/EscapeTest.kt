@@ -36,13 +36,6 @@ class EscapeTest {
         assertNull(escapeLabelFor(TargetKind.APP))
     }
 
-    @Test
-    fun `every target kind has been considered`() {
-        // escapeLabelFor is an exhaustive `when`, so this fails to compile rather than fails at
-        // runtime if a kind is added -- but the assertion keeps the intent visible here too.
-        TargetKind.entries.forEach { escapeLabelFor(it) }
-    }
-
     /**
      * verifyEscapeOutcome must not collapse "nobody has looked yet" into "the browser refused" --
      * the bug a real device capture caught: four escapes in 24 seconds, every verify window

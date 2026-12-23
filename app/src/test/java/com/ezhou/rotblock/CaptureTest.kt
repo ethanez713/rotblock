@@ -130,7 +130,7 @@ class CaptureTest {
             AuditEventSnapshot(
                 id = 7,
                 tsMs = 1_699_999_999_000L,
-                type = "QUOTA_EXHAUSTED",
+                type = "BLOCKED",
                 targetId = "web:reddit.com",
                 detail = "Quota exhausted",
                 userReason = null,
@@ -210,7 +210,7 @@ class CaptureTest {
         assertEquals("web:reddit.com", json.getJSONObject("outage").getString("visitTarget"))
         assertTrue(json.getJSONObject("phone").getBoolean("rotblockInEnabledList"))
         assertEquals("Reddit", json.getJSONArray("policies").getJSONObject(0).getString("label"))
-        assertEquals("QUOTA_EXHAUSTED", json.getJSONArray("auditEvents").getJSONObject(0).getString("type"))
+        assertEquals("BLOCKED", json.getJSONArray("auditEvents").getJSONObject(0).getString("type"))
 
         val dump = json.getJSONObject("nodeDump")
         assertEquals("ok", dump.getString("status"))
@@ -237,7 +237,7 @@ class CaptureTest {
     }
 
     @Test
-    fun `a decision with no reason omits it as null rather than the string 'null'`() {
+    fun `a decision with no reason carries JSON null rather than the string 'null'`() {
         val input = fullInput().copy(
             currentDecision = DecisionSnapshot(
                 subtype = "Allow",
@@ -255,7 +255,6 @@ class CaptureTest {
         assertEquals("Allow", decision.getString("subtype"))
         assertTrue(decision.isNull("reason"))
         assertTrue(decision.isNull("recheckAtMs"))
-        assertFalse(decision.has("subtypeXyz"))
     }
 
     /**

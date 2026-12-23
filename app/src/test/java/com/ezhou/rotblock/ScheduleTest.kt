@@ -143,10 +143,35 @@ class ScheduleTest {
         val ny = TimeZone.getTimeZone("America/New_York")
         val everyNight = Schedule(listOf(TimeBlock(TimeBlock.ALL_DAYS, 22 * 60, 7 * 60)))
 
-        // Saturday 10pm through the shift to Sunday 7am -- eight wall-clock hours, seven real ones.
+        // Saturday 10pm through the shift to Sunday 7am -- nine wall-clock hours, eight real ones.
         assertTrue(everyNight.isActiveAt(at(2026, 3, 7, 23, tz = ny), ny))
         assertTrue("survives the missing hour", everyNight.isActiveAt(at(2026, 3, 8, 4, tz = ny), ny))
         assertFalse("still ends at 7am local", everyNight.isActiveAt(at(2026, 3, 8, 7, tz = ny), ny))
+    }
+
+    @Test
+    fun `an overnight window charges the hour a DST change adds or removes`() {
+        val ny = TimeZone.getTimeZone("America/New_York")
+        val night = Schedule(listOf(block(TimeBlock.ALL_DAYS, 22, 7)))
+        // 2026: clocks go forward on 8 March and back on 1 November.
+        val springFrom = at(2026, 3, 7, 12, tz = ny)
+        val springTo = at(2026, 3, 8, 12, tz = ny)
+        assertEquals(
+            listOf(at(2026, 3, 7, 22, tz = ny) to at(2026, 3, 8, 7, tz = ny)),
+            night.activeIntervalsWithin(springFrom, springTo, ny),
+        )
+        fun hoursLive(from: Long, to: Long) =
+            night.activeIntervalsWithin(from, to, ny).sumOf { it.second - it.first } / 3_600_000L
+        assertEquals(8L, hoursLive(springFrom, springTo))
+        assertEquals(10L, hoursLive(at(2026, 10, 31, 12, tz = ny), at(2026, 11, 1, 12, tz = ny)))
+    }
+
+    @Test
+    fun `a window inside the hour spring-forward skips still blocks`() {
+        val ny = TimeZone.getTimeZone("America/New_York")
+        val skipped = Schedule(listOf(TimeBlock(TimeBlock.ALL_DAYS, 2 * 60, 2 * 60 + 30)))
+        val live = skipped.activeIntervalsWithin(at(2026, 3, 8, 0, tz = ny), at(2026, 3, 8, 12, tz = ny), ny)
+        assertTrue("the lost window must not vanish: $live", live.isNotEmpty())
     }
 
     @Test

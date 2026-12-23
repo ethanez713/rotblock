@@ -18,12 +18,12 @@ import com.ezhou.rotblock.insights.screenTimeSlots
 import com.ezhou.rotblock.insights.splitPercents
 import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.policy.TargetKind
+import java.util.Calendar
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Calendar
-import java.util.TimeZone
 
 private val UTC: TimeZone = TimeZone.getTimeZone("UTC")
 private const val MIN = 60_000L

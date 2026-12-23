@@ -3,6 +3,7 @@ package com.ezhou.rotblock
 import com.ezhou.rotblock.quota.RollingQuota
 import com.ezhou.rotblock.quota.UsageSession
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -116,7 +117,7 @@ class RollingQuotaTest {
     fun `release is always in the future when blocked`() {
         val sessions = listOf(UsageSession(ago(59), ago(50)))
         val release = RollingQuota.nextRelease(sessions, NOW, HOUR, 3 * MIN)!!
-        assert(release > NOW) { "release $release should be after now $NOW" }
+        assertTrue("release $release should be after now $NOW", release > NOW)
     }
 
     @Test
@@ -129,12 +130,8 @@ class RollingQuotaTest {
         )
         val quota = 3 * MIN
         val release = RollingQuota.nextRelease(sessions, NOW, HOUR, quota)!!
-        assert(RollingQuota.usedInWindow(sessions, release, HOUR) < quota) {
-            "expected usage below quota at release"
-        }
+        assertTrue("expected usage below quota at release", RollingQuota.usedInWindow(sessions, release, HOUR) < quota)
         // ...and one millisecond earlier it was not.
-        assert(RollingQuota.usedInWindow(sessions, release - 1, HOUR) >= quota) {
-            "release should be the first instant under quota"
-        }
+        assertTrue("release should be the first instant under quota", RollingQuota.usedInWindow(sessions, release - 1, HOUR) >= quota)
     }
 }

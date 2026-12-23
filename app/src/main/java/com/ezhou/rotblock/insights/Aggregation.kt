@@ -80,7 +80,7 @@ fun countByDay(timestamps: List<Long>, dayStarts: List<Long>, endMs: Long): List
  * 90 and 365 days are about a pixel per bar, so those ranges draw one bar per week. 7 and 30
  * stay one bar per day.
  */
-fun chartIsWeekly(days: Int): Boolean = days == 90 || days == 365
+fun chartIsWeekly(days: Int): Boolean = days >= 90
 
 /**
  * Groups ascending [days] into buckets of [weekLength] consecutive entries, aligned so the newest

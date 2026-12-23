@@ -78,7 +78,7 @@ have to come over ADB:
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell appops set com.ezhou.rotblock ACCESS_RESTRICTED_SETTINGS allow
 adb shell appops set com.ezhou.rotblock SYSTEM_ALERT_WINDOW allow
-adb shell pm grant com.ezhou.rotblock android.permission.WRITE_SECURE_SETTINGS   # greyscale only
+adb shell pm grant com.ezhou.rotblock android.permission.WRITE_SECURE_SETTINGS   # optional: greyscale, self-repair
 ```
 
 Then enable **rotblock enforcement** in Settings → Accessibility. On Samsung/One UI devices also set
@@ -88,12 +88,13 @@ Battery → **Unrestricted** and remove rotblock from "Deep sleeping apps", or t
 
 | Permission | Why |
 |---|---|
-| Accessibility service | The only enforcement path: which app is in the foreground, and the address bar text in browsers. |
+| Accessibility service | The only enforcement path: which app is in the foreground, and the address bar in browsers, or the page's title and links when the bar is hidden. |
 | `SYSTEM_ALERT_WINDOW` | Draws the block screen. Without it, blocking degrades to ejecting you to the home screen. |
 | `POST_NOTIFICATIONS` | The countdown notification, which is off by default. |
-| `WRITE_SECURE_SETTINGS` | Greyscale only. Grantable solely over ADB; the app works fine without it. |
+| `WRITE_SECURE_SETTINGS` | Greyscale, and putting rotblock back into Android's accessibility list when a force-stop drops it. Switching the service off yourself is left alone. Grantable solely over ADB; the app works without it. |
+| Notification access | Optional. Starts workout mode when the workout app posts its ongoing notification. Android cannot scope this grant to one app, so the listener ignores every other package. |
 | `PACKAGE_USAGE_STATS` | Whole-phone time on Insights. An app-op (`GET_USAGE_STATS`), granted in Settings → Usage access. Enforcement does not use it. Without it, Insights falls back to the ledger. |
-| `<queries>`, not a permission | Two scoped lookups — what the user can launch, for the app picker, and who handles a given website, for a rule's logo. `QUERY_ALL_PACKAGES` was removed; Play refuses it when a scoped declaration does the job. |
+| `<queries>`, not a permission | Two scoped lookups — what the user can launch, for the app picker, and who handles a given website, for a rule's logo. `QUERY_ALL_PACKAGES` is not requested; Play refuses it when a scoped declaration does the job. |
 
 Quota enforcement reads rotblock's own ledger. The ledger has nothing to say about an app before a
 rule covering it existed, and a site with no rule is never recorded. Whole-phone time on Insights

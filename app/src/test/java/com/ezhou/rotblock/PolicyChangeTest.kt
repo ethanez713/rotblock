@@ -155,7 +155,7 @@ class PolicyChangeTest {
         // The edit this rule exists for: at 9pm, sliding an eight-hour block off the evening and
         // onto the morning. Counting hours would call it neutral and apply it instantly.
         val working = p(schedule = hours(TimeBlock.ALL_DAYS, 9, 17))
-        val evenings = p(schedule = hours(TimeBlock.ALL_DAYS, 17, 25 % 24))
+        val evenings = p(schedule = hours(TimeBlock.ALL_DAYS, 17, 1))
         assertEquals(ChangeDirection.WEAKENING, classify(working, evenings))
         assertEquals(ChangeDirection.WEAKENING, classify(evenings, working))
     }

@@ -99,7 +99,7 @@ class PolicyPoolTest {
 
     @Test
     fun `the pool drains on every visit, not only on time the rules would have refused`() {
-        // 20 min/day quota, 20 min pool: the quota never ran out, and the pool is spent all the same.
+        // 30 min/day quota, 20 min pool: the quota never ran out, and the pool is spent all the same.
         val d = verdict(listOf(game(quotaSeconds = 30 * 60, windowSeconds = 86_400)), listOf(minutes(9, 0, 20)))
             .decision as Decision.Allowed
         assertFalse(d.fromPool)
