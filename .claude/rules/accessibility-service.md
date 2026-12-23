@@ -53,7 +53,7 @@ paths:
    It is throttled, and the throttle is honest rather than free: in the healthy case
    `currentPackage` is right, every content-change matches it, and this path never runs. The cost
    appears only once the fault has, and is then one `rootInActiveWindow` read every two seconds
-   until the disagreement resolves. Recovery is also scoped the same way `isForegroundChange` is —
+   until the disagreement resolves. Recovery is also scoped by `isRelevantPackage` —
    only a package with a policy, a browser, or a feed app can trigger it — so landing on an app
    rotblock has no interest in still leaves the belief stale. That direction costs quota rather than
    letting a rule through, and the ordinary window-state path already handles it.

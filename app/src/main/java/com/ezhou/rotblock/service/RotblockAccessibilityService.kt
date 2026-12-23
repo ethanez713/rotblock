@@ -28,6 +28,8 @@ import com.ezhou.rotblock.policy.Decision
 import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.policy.PolicyEngine
 import com.ezhou.rotblock.policy.TargetKind
+import com.ezhou.rotblock.policy.coverageByTarget
+import com.ezhou.rotblock.policy.websiteMatchersOf
 import com.ezhou.rotblock.quota.UsageLedger
 import com.ezhou.rotblock.quota.UsageSession
 import com.ezhou.rotblock.workout.WorkoutMode
@@ -599,53 +601,55 @@ class RotblockAccessibilityService : AccessibilityService() {
 
             watchJob?.cancel()
             watchJob = scope.launch {
-                ledger.load(System.currentTimeMillis())
-                ledger.prune(System.currentTimeMillis())
+                attempt("loadLedger") {
+                    ledger.load(System.currentTimeMillis())
+                    ledger.prune(System.currentTimeMillis())
+                }
                 // Same opportunistic slot, for the same reason: this is the one path that runs on
                 // every connect, and nothing here may arm a job to do it on a schedule.
                 audit.prune(System.currentTimeMillis())
-                pause.refresh()
+                attempt("loadSettings") {
+                    pause.refresh()
+                    val settings = Rotblock.settings(this@RotblockAccessibilityService).current()
+                    settingsMirror.apply(settings)
+                    // Read once rather than from the settings flow below: the flow re-emits on
+                    // every unrelated settings change, and adopting the stored string again would
+                    // throw away whatever has been counted since the last flush.
+                    detectionJournal.load(settings.detectionCounters)
+                }
+                // Before the seed: a restored target that no loaded policy covers is dropped, and
+                // the persisted visit is overwritten with the drop.
+                attempt("loadPolicies") {
+                    adoptPolicies(
+                        Rotblock.database(this@RotblockAccessibilityService).policyDao().getAll(),
+                    )
+                }
+                // Not awaited: with no readable window it polls for ten seconds.
+                reseed()
 
-                // Read once rather than from the settings flow below: the flow re-emits on every
-                // unrelated settings change, and adopting the stored string again would throw away
-                // whatever has been counted since the last flush.
-                detectionJournal.load(
-                    Rotblock.settings(this@RotblockAccessibilityService).current().detectionCounters,
-                )
-
-                // Off the main thread on purpose: this reads the node tree, which the event
-                // callback is never allowed to do.
-                seedForegroundFromScreen()
                 launch {
-                    Rotblock.settings(this@RotblockAccessibilityService).settings.collectLatest {
-                        pause.refresh()
-                        settingsMirror.apply(it)
-                        // A pause starting or ending changes what should be on screen right now,
-                        // and so does switching the countdown readout on or off.
-                        handler.post { guard("pauseChanged") { reEvaluateCurrent() } }
+                    attempt("watchSettings") {
+                        Rotblock.settings(this@RotblockAccessibilityService).settings.collectLatest {
+                            pause.refresh()
+                            settingsMirror.apply(it)
+                            // A pause starting or ending changes what should be on screen right
+                            // now, and so does switching the countdown readout on or off.
+                            handler.post { guard("pauseChanged") { reEvaluateCurrent() } }
+                        }
                     }
                 }
-                Rotblock.database(this@RotblockAccessibilityService).policyDao().observeAll()
-                    .collectLatest { list ->
-                        // Opportunistic apply: a due weakening lands the next time policies are
-                        // looked at. Late is fine; early is not.
-                        runCatching {
-                            Rotblock.changeQueue(this@RotblockAccessibilityService).applyDue()
+                attempt("watchPolicies") {
+                    Rotblock.database(this@RotblockAccessibilityService).policyDao().observeAll()
+                        .collectLatest { list ->
+                            // Opportunistic apply: a due weakening lands the next time policies
+                            // are looked at. Late is fine; early is not.
+                            attempt("applyDue") {
+                                Rotblock.changeQueue(this@RotblockAccessibilityService).applyDue()
+                            }
+                            adoptPolicies(list)
+                            handler.post { guard("policiesChanged") { reEvaluateCurrent() } }
                         }
-                        policiesByTarget = list.associateBy { it.id }
-                        policiesCovering = coverageByTarget(list)
-                        // A group's website members have to be here too, or the page is never
-                        // recognised as a target at all and the group has nothing to cover.
-                        websiteMatchers = (
-                            list.filter { it.enabled && it.kind == TargetKind.WEBSITE }
-                                .map { it.matcher } +
-                                list.filter { it.enabled && it.kind == TargetKind.GROUP }
-                                    .flatMap { it.members }
-                                    .filter { Policy.kindOf(it) == TargetKind.WEBSITE }
-                                    .map { it.removePrefix("web:") }
-                            ).distinct()
-                        handler.post { guard("policiesChanged") { reEvaluateCurrent() } }
-                    }
+                }
             }
 
             inspectorJob?.cancel()
@@ -696,23 +700,19 @@ class RotblockAccessibilityService : AccessibilityService() {
                         // app, so without this the event ends here and nothing is ever enforced
                         // again. See [shouldRearmFromEvent].
                         rearmIfStalled()
-                    } else if (currentPackage == null && isForegroundChange(pkg, null)) {
+                    } else if (currentPackage == null && isRelevantPackage(pkg)) {
                         // Nothing has been established at all: the seed failed with the screen
                         // off, and no window-state change has arrived since because the app was
                         // already in front before we existed. Scrolling a page is then the only
                         // evidence we will ever get, and discarding it for not matching a package
                         // we never learned is what kept the service blind for an entire session.
-                        //
-                        // Passing a null class deliberately restricts this to packages we have a
-                        // reason to care about -- one with a policy, or a browser -- so a passing
-                        // toast still cannot claim the foreground.
                         trace("WCC adopting $pkg: nothing established yet")
                         onForegroundChanged(pkg, System.currentTimeMillis())
                     } else if (
                         shouldRecheckForeground(
                             eventPackage = pkg,
                             currentPackage = currentPackage,
-                            relevant = isForegroundChange(pkg, null),
+                            relevant = isRelevantPackage(pkg),
                             nowMs = System.currentTimeMillis(),
                             lastRecheckAtMs = lastForegroundRecheckAtMs,
                             minIntervalMs = FOREGROUND_RECHECK_MIN_INTERVAL_MS,
@@ -735,23 +735,12 @@ class RotblockAccessibilityService : AccessibilityService() {
 
     /**
      * A package a rule can see: its app target is covered, or it is a browser or feed app.
-     * Null is neither, so an unknown foreground does not make a stray window worth a read.
+     * Null is neither, so an unknown foreground does not make a stray window worth a read. Only
+     * such a package may establish or recheck the foreground from a content-change event: a toast
+     * emits those too, and adopting one dismisses the block screen underneath it.
      */
     private fun isRelevantPackage(pkg: String?): Boolean =
         pkg != null && (policiesCovering.containsKey(appTargetFor(pkg)) || pkg in inspectablePackages)
-
-    /**
-     * Whether a content-change event from [pkg] may establish or recheck the foreground.
-     *
-     * Called with a null [className] from that path, so a package qualifies only through
-     * [isRelevantPackage]. A toast does not, and treating one as the foreground is what dismissed
-     * a block screen on device. A window-state change is decided by [windowStateRoute]: a policy
-     * package's non-activity window is verified, not taken on its own.
-     */
-    private fun isForegroundChange(pkg: String, className: String?): Boolean {
-        if (isRelevantPackage(pkg)) return true
-        return isActivity(pkg, className)
-    }
 
     /**
      * Resolves `pkg/className` against PackageManager, cached — the lookup is not free.
@@ -1154,12 +1143,9 @@ class RotblockAccessibilityService : AccessibilityService() {
         // it. If the page moved on while we were unbound the read corrects it within the second,
         // and a moment of over-blocking is the right way round to be wrong. A restored website or
         // feed target is still only a guess, though -- it must not throw up a countdown for a page
-        // the rebind never actually saw.
-        applyTarget(
-            currentTargetId ?: appTargetFor(pkg),
-            System.currentTimeMillis(),
-            confirmed = currentTargetId == null,
-        )
+        // the rebind never actually saw. An app target is no guess: [pkg] owns the active window.
+        val target = currentTargetId ?: appTargetFor(pkg)
+        applyTarget(target, System.currentTimeMillis(), confirmed = target == appTargetFor(pkg))
         pageInspector.requestInspect(pkg)
     }
 
@@ -1204,25 +1190,15 @@ class RotblockAccessibilityService : AccessibilityService() {
         reportStatus()
     }
 
+    private fun adoptPolicies(list: List<Policy>) {
+        policiesByTarget = list.associateBy { it.id }
+        policiesCovering = coverageByTarget(list)
+        websiteMatchers = websiteMatchersOf(list)
+    }
+
     /** Every enabled policy covering [targetId]: its own rule, and every group it belongs to. */
     private fun enabledPoliciesCovering(targetId: String): List<Policy> =
         policiesCovering[targetId].orEmpty().filter { it.enabled }
-
-    /**
-     * Indexes policies by what they cover rather than by what they are.
-     *
-     * The one place group membership is turned into coverage, so nothing downstream has to know a
-     * group exists -- it asks what covers the target in front and gets a list.
-     */
-    private fun coverageByTarget(list: List<Policy>): Map<String, List<Policy>> {
-        val out = HashMap<String, MutableList<Policy>>()
-        for (policy in list) {
-            val targets =
-                if (policy.kind == TargetKind.GROUP) policy.members else listOf(policy.id)
-            for (target in targets) out.getOrPut(target) { mutableListOf() }.add(policy)
-        }
-        return out
-    }
 
     /**
      * A group's usage is the union of its members', which is the whole reason groups cost the

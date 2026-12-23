@@ -198,7 +198,7 @@ fun dumpStatus(status: String, expectedPackage: String?, rootPackage: String): S
  * adopting the event package directly, without a check. Here there is a competing belief already
  * on the books, so no answer may be returned without verification.
  *
- * [relevant] mirrors [RotblockAccessibilityService.isForegroundChange]'s asymmetry: an event from a
+ * [relevant] mirrors [RotblockAccessibilityService.isRelevantPackage]'s asymmetry: an event from a
  * package with no policy, that is not a browser or feed app, and is not a real activity must never
  * trigger a check, or a churning toast could burn the throttle window a real recovery needs.
  *
