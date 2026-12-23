@@ -61,6 +61,8 @@ sealed interface Inspected {
  *   [Inspected.Unreadable] draws against [Inspected.AppOnly], and it is needed for the same
  *   reason: a signature that was never consulted must not read as a signature that failed to
  *   match.
+ * @param heldTargetId what is being enforced now. Consulted only on a read that did not scan, to
+ *   keep a signature's narrower answer from being replaced by the bar's wider one in between scans.
  */
 fun classifyInspection(
     pkg: String,
@@ -72,6 +74,7 @@ fun classifyInspection(
     title: String? = null,
     linkUrls: List<String> = emptyList(),
     signatureScanned: Boolean = true,
+    heldTargetId: String? = null,
 ): Inspected {
     if (feedKey != null) return Inspected.Target(Policy.targetId(TargetKind.FEED, feedKey))
 
@@ -96,13 +99,11 @@ fun classifyInspection(
             // reason a Shorts rule can ever fire where the bar cannot be read at all. A miss falls
             // straight through to the weaker link vote, exactly as it would with no signature here.
             PageSignature.of(descriptions, title, linkUrls)?.let { fromSignature ->
-                websiteMatchers.firstOrNull { WebMatcher.matches(fromSignature, it) }
-                    ?.let { return Inspected.Target(Policy.targetId(TargetKind.WEBSITE, it)) }
+                websiteTarget(fromSignature, websiteMatchers)?.let { return Inspected.Target(it) }
             }
             val fromLinks = linkHost ?: return Inspected.Unreadable
-            val matched = websiteMatchers.firstOrNull { WebMatcher.matches(fromLinks, it) }
-                ?: return Inspected.Unreadable
-            return Inspected.Target(Policy.targetId(TargetKind.WEBSITE, matched))
+            return websiteTarget(fromLinks, websiteMatchers)?.let { Inspected.Target(it) }
+                ?: Inspected.Unreadable
         }
 
         // Bar text that is not a URL is the same "I could not see" in a different costume, and
@@ -114,19 +115,24 @@ fun classifyInspection(
         // Only a bar that parses as a real URL is allowed to say you left. That is a claim about
         // the page you are on; anything else is a claim about the address bar.
         val parsed = WebMatcher.parse(url) ?: return Inspected.Unreadable
-        val matcher = websiteMatchers.firstOrNull { WebMatcher.matches(parsed, it) }
-        if (matcher != null) return Inspected.Target(Policy.targetId(TargetKind.WEBSITE, matcher))
+        val fromBar = websiteTarget(parsed, websiteMatchers)
 
-        // The bar read something real and it matched no rule -- ordinarily the end of the
-        // question. But Samsung Internet's bar reports host only (measured: no path, `m.` subdomain
+        // Ordinarily the end of the question. But Samsung Internet's bar reports host only (measured: no path, `m.` subdomain
         // stripped), so a path rule like youtube.com/shorts can never match through it. The
         // signature may *refine* a bar it agrees with on host (m.youtube.com -> youtube.com/shorts)
         // but never contradict one, which is why it is only ever consulted here with the parsed
         // host as a filter -- an embedded Shorts player on some other site must not borrow
-        // youtube.com's identity from a bar that is not on youtube.com.
+        // youtube.com's identity from a bar that is not on youtube.com. A bar that does show a
+        // path has already said which part of the site this is.
+        if (!parsed.hidesPath) return fromBar?.let { Inspected.Target(it) } ?: Inspected.AppOnly
         PageSignature.of(descriptions, title, linkUrls, compatibleWith = parsed.host)?.let { fromSignature ->
-            websiteMatchers.firstOrNull { WebMatcher.matches(fromSignature, it) }
-                ?.let { return Inspected.Target(Policy.targetId(TargetKind.WEBSITE, it)) }
+            websiteTarget(fromSignature, websiteMatchers)?.let { return Inspected.Target(it) }
+        }
+
+        if (fromBar != null) {
+            val narrowerIsHeld = !signatureScanned && heldTargetId != fromBar &&
+                heldTargetId in signatureTargets(parsed.host, websiteMatchers)
+            return if (narrowerIsHeld) Inspected.Unreadable else Inspected.Target(fromBar)
         }
 
         // The bar named a host a signature could sharpen into a path, and this read did not look.
@@ -143,6 +149,36 @@ fun classifyInspection(
         if (!signatureScanned && PageSignature.couldRefine(parsed.host)) return Inspected.Unreadable
     }
     return Inspected.AppOnly
+}
+
+private fun websiteTarget(url: WebMatcher.ParsedUrl, websiteMatchers: List<String>): String? =
+    WebMatcher.mostSpecific(url, websiteMatchers)?.let { Policy.targetId(TargetKind.WEBSITE, it) }
+
+/** The targets a page signature could resolve to on [host], a readable bar's or a held rule's. */
+private fun signatureTargets(host: String, websiteMatchers: List<String>): Set<String> =
+    PageSignature.impliedUrls
+        .filter { host == it.host || host.endsWith(".${it.host}") }
+        .mapNotNullTo(HashSet()) { websiteTarget(it, websiteMatchers) }
+
+/**
+ * Whether scanning a page with no readable bar could tell us more than [heldTargetId] already does.
+ *
+ * Nothing held is the plain case. A held app rule is the same case: it names the browser, not the
+ * page, so letting it stand in for one would mean a rule on the browser itself switches off
+ * recognising every site in it. And a held site rule is worth improving on only where a signature
+ * could name a narrower one -- `youtube.com` held, and the player that hid the bar is showing a
+ * Short.
+ */
+fun worthIdentifyingPage(heldTargetId: String?, websiteMatchers: List<String>): Boolean {
+    if (heldTargetId == null || Policy.kindOf(heldTargetId) == TargetKind.APP) return true
+    return couldNarrow(heldTargetId, websiteMatchers)
+}
+
+private fun couldNarrow(heldTargetId: String, websiteMatchers: List<String>): Boolean {
+    if (Policy.kindOf(heldTargetId) != TargetKind.WEBSITE) return false
+    val held = WebMatcher.parse(heldTargetId.removePrefix(Policy.targetId(TargetKind.WEBSITE, "")))
+        ?: return false
+    return signatureTargets(held.host, websiteMatchers).any { it != heldTargetId }
 }
 
 /**

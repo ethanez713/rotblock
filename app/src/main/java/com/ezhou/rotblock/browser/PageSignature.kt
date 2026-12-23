@@ -90,8 +90,9 @@ object PageSignature {
         ),
     )
 
-    /** The distinct hosts a signature can imply, so the service knows which bar reads are worth refining. */
-    val hosts: Set<String> = signatures.map { it.host }.toSet()
+    /** Every page a signature can identify. */
+    val impliedUrls: List<WebMatcher.ParsedUrl> =
+        signatures.map { WebMatcher.ParsedUrl(host = it.host, path = it.path) }
 
     /**
      * The URL implied by the first signature that matches, or null.

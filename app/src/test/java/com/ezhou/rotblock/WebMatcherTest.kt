@@ -56,22 +56,22 @@ class WebMatcherParseTest {
 
     @Test
     fun `strips the bidi mark Samsung Internet puts before the host`() {
-        // Found on device: Samsung Internet reports "‎example.com". The mark is invisible
-        // and trim() does not remove it, so the host used to parse as "‎example.com" and
+        // Found on device: Samsung Internet reports "\u200Eexample.com". The mark is invisible
+        // and trim() does not remove it, so the host used to parse as "\u200Eexample.com" and
         // matched no rule at all -- website blocking silently did nothing in that browser.
-        val parsed = WebMatcher.parse("‎example.com")!!
+        val parsed = WebMatcher.parse("\u200Eexample.com")!!
         assertEquals("example.com", parsed.host)
     }
 
     @Test
     fun `strips assorted zero-width and bidi wrappers`() {
-        assertEquals("reddit.com", WebMatcher.parse("‪https://​www.reddit.com‬")!!.host)
-        assertEquals("/r/all", WebMatcher.parse("reddit.com/r/all﻿")!!.path)
+        assertEquals("reddit.com", WebMatcher.parse("\u202Ahttps://\u200Bwww.reddit.com\u202C")!!.host)
+        assertEquals("/r/all", WebMatcher.parse("reddit.com/r/all\uFEFF")!!.path)
     }
 
     @Test
     fun `an invisible mark does not stop a rule from matching`() {
-        val parsed = WebMatcher.parse("‎old.reddit.com/r/all")!!
+        val parsed = WebMatcher.parse("\u200Eold.reddit.com/r/all")!!
         assertTrue(WebMatcher.matches(parsed, "reddit.com"))
     }
 }
@@ -108,6 +108,64 @@ class WebMatcherCanonicalTest {
     fun `a canonicalised rule still matches what the original did`() {
         val canonical = WebMatcher.canonicalRule("HTTPS://WWW.Reddit.com/")
         assertTrue(matches("old.reddit.com/r/all", canonical))
+    }
+}
+
+class WebMatcherSpellingTest {
+
+    @Test
+    fun `every spelling a browser resolves to the same host matches its rule`() {
+        listOf(
+            "reddit.com./r/all",
+            "reddit.com:8080/r/all",
+            "reddit.com?x=1",
+            "reddit.com#top",
+            "https://user:pw@reddit.com/",
+        ).forEach { assertTrue(it, matches(it, "reddit.com")) }
+    }
+
+    @Test
+    fun `a host named only in the query is not where you are`() {
+        assertFalse(matches("example.com?u=old.reddit.com", "reddit.com"))
+        assertFalse(matches("https://reddit.com@example.com/", "reddit.com"))
+    }
+
+    @Test
+    fun `an email address being searched for is not a visit to its domain`() {
+        assertFalse(matches("someone@reddit.com", "reddit.com"))
+    }
+
+    @Test
+    fun `a rule pasted with a port or fragment covers the plain page`() {
+        assertTrue(matches("reddit.com/r/all", "reddit.com:443"))
+        assertTrue(matches("youtube.com/shorts/abc", "youtube.com/shorts#x"))
+    }
+
+    @Test
+    fun `an internationalised name is one site however it is spelled`() {
+        assertTrue(matches("xn--mnchen-3ya.de/a", "m\u00FCnchen.de"))
+        assertTrue(matches("m\u00FCnchen.de/a", "xn--mnchen-3ya.de"))
+    }
+}
+
+class WebMatcherSpecificityTest {
+
+    private fun winner(url: String, vararg rules: String): String? =
+        WebMatcher.mostSpecific(WebMatcher.parse(url)!!, rules.toList())
+
+    @Test
+    fun `the narrowest rule wins whatever order they are stored in`() {
+        assertEquals("youtube.com/shorts", winner("youtube.com/shorts/a", "youtube.com", "youtube.com/shorts"))
+        assertEquals("youtube.com/shorts", winner("youtube.com/shorts/a", "youtube.com/shorts", "youtube.com"))
+        assertEquals("old.reddit.com", winner("old.reddit.com/r/all", "reddit.com", "old.reddit.com"))
+        assertEquals("kw:nsfw", winner("reddit.com/r/nsfw", "reddit.com", "kw:nsfw"))
+        assertEquals("reddit.com/r/nsfw", winner("reddit.com/r/nsfw", "kw:nsfw", "reddit.com/r/nsfw"))
+    }
+
+    @Test
+    fun `a narrower rule that does not apply never displaces one that does`() {
+        assertEquals("youtube.com", winner("youtube.com/watch?v=a", "youtube.com", "youtube.com/shorts"))
+        assertNull(winner("wikipedia.org", "youtube.com", "kw:nsfw"))
     }
 }
 

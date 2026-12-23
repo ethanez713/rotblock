@@ -51,8 +51,10 @@ unlike the toolbar it is part of the content and never scrolls away. It is delib
 evidence than the bar and is fenced in accordingly:
 
 - It never overrides a bar that was read. The bar is a fact; this is an inference.
-- It runs **only to acquire**, never while a target is held, so it cannot contradict a live one —
+- It runs **only to acquire**, never while a page is held, so it cannot contradict a live one —
   and the common case, scrolling a page already recognised, never pays for the scan.
+  A held `app:` target is the browser's own rule and says nothing about the page, so it does not
+  count as held here (`worthIdentifyingPage`).
 - It may say "you are on reddit". It may never say "you left it": consensus on a host with no rule
   still answers `Unreadable`. Letting a weaker signal clear a target re-opens the original hole.
 - It reports a **host and no path**. Chromium resolves a same-page `href="#x"` into the full current
@@ -151,8 +153,13 @@ at the scan interval — measured on device at three seconds, with `lastRead` sa
 while the capture's own dump of the same tree said `Target(web:youtube.com/shorts)`. Its safety
 never came from the target being absent; it comes from `compatibleWith` refusing a bar that
 disagrees on host, which holds equally either way. The acquire-only gate stays for the case where it
-*is* about acquisition: with nothing readable in the bar, a held target is already held, so the
-common case — scrolling a page recognised long ago — still never pays for a scan.
+*is* about acquisition: with nothing readable in the bar, a held page is already held, so the
+common case — scrolling a page recognised long ago — still never pays for a scan. The exception is a
+held host rule that a signature could narrow: with rules on both `youtube.com` and
+`youtube.com/shorts`, opening a Short hides the bar while `youtube.com` is held.
+
+**A page resolves to one target, and the narrowest matching rule is it** (`WebMatcher.mostSpecific`).
+Storage order must never decide between `youtube.com` and `youtube.com/shorts`.
 
 The other half of that flap is the same "not looking is not the same as finding nothing" that
 `PageInspector.harvestPageSignals` already draws for the link vote, one layer up. Reads land about once a second

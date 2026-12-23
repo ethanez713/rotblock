@@ -13,6 +13,7 @@ import com.ezhou.rotblock.service.shouldRearmFromEvent
 import com.ezhou.rotblock.service.shouldRecheckForeground
 import com.ezhou.rotblock.service.windowStateRoute
 import com.ezhou.rotblock.service.windowStateVerdict
+import com.ezhou.rotblock.service.worthIdentifyingPage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -376,6 +377,62 @@ class InspectionTest {
                 linkUrls = shortsLinks,
             ),
         )
+    }
+
+    private val wholeSiteToo = listOf("youtube.com", "youtube.com/shorts")
+
+    private fun inspectYoutube(url: String?, onShort: Boolean, scanned: Boolean = true, held: String? = null) =
+        classifyInspection(
+            sbrowser,
+            feedKey = null,
+            url = url,
+            websiteMatchers = wholeSiteToo,
+            descriptions = if (onShort) shortsDescriptions else emptyList(),
+            title = if (onShort) shortsTitle else null,
+            linkUrls = if (onShort) shortsLinks else emptyList(),
+            signatureScanned = scanned,
+            heldTargetId = held,
+        )
+
+    @Test
+    fun `a rule on the whole site does not hide a narrower rule on part of it`() {
+        val shorts = Inspected.Target("web:youtube.com/shorts")
+        assertEquals(shorts, inspectYoutube("youtube.com/shorts/abc", onShort = false))
+        assertEquals(shorts, inspectYoutube("m.youtube.com", onShort = true))
+        assertEquals(shorts, inspectYoutube(null, onShort = true))
+        assertEquals(Inspected.Target("web:youtube.com"), inspectYoutube("m.youtube.com", onShort = false))
+    }
+
+    @Test
+    fun `a host-only bar holds the narrower target between scans, and only that one`() {
+        assertEquals(
+            Inspected.Unreadable,
+            inspectYoutube("m.youtube.com", onShort = false, scanned = false, held = "web:youtube.com/shorts"),
+        )
+        listOf(null, "web:youtube.com", "web:reddit.com").forEach { held ->
+            assertEquals(
+                Inspected.Target("web:youtube.com"),
+                inspectYoutube("m.youtube.com", onShort = false, scanned = false, held = held),
+            )
+        }
+    }
+
+    @Test
+    fun `a bar that shows a path is not second-guessed by the signature`() {
+        assertEquals(
+            Inspected.Target("web:youtube.com"),
+            inspectYoutube("youtube.com/watch?v=a", onShort = true),
+        )
+    }
+
+    @Test
+    fun `a page is worth identifying until the narrowest rule it could match is held`() {
+        assertTrue(worthIdentifyingPage(null, wholeSiteToo))
+        assertTrue(worthIdentifyingPage("app:$sbrowser", wholeSiteToo))
+        assertTrue(worthIdentifyingPage("web:youtube.com", wholeSiteToo))
+        assertFalse(worthIdentifyingPage("web:youtube.com/shorts", wholeSiteToo))
+        assertFalse(worthIdentifyingPage("web:youtube.com", listOf("youtube.com")))
+        assertFalse(worthIdentifyingPage("web:reddit.com", matchers))
     }
 
     @Test

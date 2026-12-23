@@ -13,6 +13,8 @@ import com.ezhou.rotblock.browser.LinkCorroboration
 import com.ezhou.rotblock.browser.PageSignature
 import com.ezhou.rotblock.browser.WebMatcher
 import com.ezhou.rotblock.browser.shouldAttemptReveal
+import com.ezhou.rotblock.policy.Policy
+import com.ezhou.rotblock.policy.TargetKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -267,13 +269,14 @@ class PageInspector(
             parsedBar?.let { searchPages.noteReadHost(pkg, it.host, now) }
 
             val isBrowser = browserSpec != null
-            // Only when the bar said nothing *and* nothing is currently being enforced here. Once a
-            // target is held there is nothing to acquire, so the scan cannot contradict a live
-            // target -- and the common case, scrolling a page we already recognised, never pays
-            // for it at all.
+            val held = currentTargetId()
+            // Only when the bar said nothing *and* no page is currently being enforced here. Once
+            // one is held there is nothing to acquire, so the scan cannot contradict a live target
+            // -- and the common case, scrolling a page we already recognised, never pays for it at
+            // all. The browser's own rule being held is not that: it says nothing about the page.
             val wantLinks = url == null &&
                 !chooser &&
-                currentTargetId() == null &&
+                (held == null || Policy.kindOf(held) == TargetKind.APP) &&
                 isBrowser &&
                 websiteMatchers().isNotEmpty() &&
                 // And not while the last thing the bar said was "this is a search engine". Its
@@ -287,8 +290,9 @@ class PageInspector(
             //
             // Whether a target is already held decides it only in the first of those two cases,
             // and the split is the point. With nothing readable in the bar, classifyInspection
-            // already holds whatever is held, so a scan buys nothing and the common case --
-            // scrolling a page we recognised long ago -- must not pay for one. With a readable bar
+            // already holds whatever is held, so unless a narrower rule could apply a scan buys
+            // nothing, and the common case -- scrolling a page we recognised long ago -- must not
+            // pay for one. With a readable bar
             // it is the opposite: the bar names youtube.com, matches no path rule, and would
             // otherwise say "you left youtube.com/shorts" on every read after the one that
             // acquired it. The signature is the only signal here that can carry a path, so it has
@@ -301,9 +305,9 @@ class PageInspector(
                 isBrowser &&
                 websiteMatchers().isNotEmpty() &&
                 if (url == null) {
-                    currentTargetId() == null
+                    worthIdentifyingPage(held, websiteMatchers())
                 } else {
-                    parsedBar != null && PageSignature.couldRefine(parsedBar.host)
+                    parsedBar != null && parsedBar.hidesPath && PageSignature.couldRefine(parsedBar.host)
                 }
 
             val signals = if (wantLinks || wantSignature) {
@@ -365,6 +369,7 @@ class PageInspector(
             val result = classifyInspection(
                 pkg, feedKey, url, websiteMatchers(), linkHost, descriptions, title, signatureLinkUrls,
                 signatureScanned = wantSignature && scanned,
+                heldTargetId = held,
             )
             val signature = if (wantSignature) {
                 PageSignature.keyOf(descriptions, title, signatureLinkUrls, parsedBar?.host)
@@ -413,7 +418,7 @@ class PageInspector(
                 revealId = revealId,
                 url = url,
                 chooser = chooser,
-                heldTarget = currentTargetId(),
+                heldTarget = currentTargetId()?.takeUnless { Policy.kindOf(it) == TargetKind.APP },
                 matcherCount = websiteMatchers().size,
                 lastAttemptMs = revealLastAttemptMs[pkg] ?: 0L,
                 attemptedThisVisit = revealAttemptedThisVisit(),

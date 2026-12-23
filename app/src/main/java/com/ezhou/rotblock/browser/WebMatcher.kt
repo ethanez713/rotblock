@@ -1,5 +1,7 @@
 package com.ezhou.rotblock.browser
 
+import java.net.IDN
+
 /**
  * Matches what a browser's address bar is showing against a website rule.
  *
@@ -18,20 +20,24 @@ object WebMatcher {
 
     private const val KEYWORD_PREFIX = "kw:"
 
-    /** A host, a dot, and at least two more characters before any slash. */
-    private val LOOKS_LIKE_URL = Regex("^[^/\\s]+\\.[^/\\s]{2,}(/.*)?$")
+    /** Something, a dot, and at least two more characters. */
+    private val LOOKS_LIKE_HOST = Regex("^\\S+\\.\\S{2,}$")
+    private val PORT = Regex(":\\d*$")
 
     data class ParsedUrl(val host: String, val path: String) {
-        val full: String get() = if (path.isEmpty()) host else "$host$path"
+        val full: String get() = host + path
+
+        /** A bare host: the site's front page, or a browser whose bar never shows a path. */
+        val hidesPath: Boolean get() = path.substringBefore('?').trim('/').isEmpty()
     }
 
     /**
      * Bidi and zero-width formatting characters that browsers wrap URLs in.
      *
-     * Samsung Internet reports its address bar as "‎example.com" -- a left-to-right mark
+     * Samsung Internet reports its address bar as "\u200Eexample.com" -- a left-to-right mark
      * before the host, to stop a right-to-left domain from rearranging the display. It is
      * invisible, `trim()` does not touch it (it is a format character, not whitespace), and it
-     * silently broke every website rule in that browser: the host parsed as "‎example.com",
+     * silently broke every website rule in that browser: the host parsed as "\u200Eexample.com",
      * which equals nothing and is a subdomain of nothing.
      */
     private val INVISIBLE = Regex("[\\u200B-\\u200F\\u061C\\u202A-\\u202E\\u2066-\\u2069\\uFEFF]")
@@ -41,23 +47,26 @@ object WebMatcher {
         val text = raw?.replace(INVISIBLE, "")?.trim()?.lowercase() ?: return null
         if (text.isEmpty()) return null
 
-        val withoutScheme = text
-            .removePrefix("https://")
-            .removePrefix("http://")
-            .removePrefix("www.")
-            .substringBefore('#')
+        return split(text).takeIf { LOOKS_LIKE_HOST.matches(it.host) }
+    }
 
-        if (!LOOKS_LIKE_URL.matches(withoutScheme)) return null
-
-        val slash = withoutScheme.indexOf('/')
-        return if (slash < 0) {
-            ParsedUrl(host = withoutScheme, path = "")
-        } else {
-            ParsedUrl(
-                host = withoutScheme.substring(0, slash),
-                path = withoutScheme.substring(slash),
-            )
-        }
+    /**
+     * One reading of host and path for pages and rules alike, so a spelling that names the same
+     * site to a browser -- a port, a trailing dot, punycode -- cannot name a different one here.
+     */
+    private fun split(text: String): ParsedUrl {
+        val withoutScheme = text.removePrefix("https://").removePrefix("http://")
+        val hostEnd = withoutScheme.indexOfAny(charArrayOf('/', '?', '#'))
+            .let { if (it < 0) withoutScheme.length else it }
+        var authority = withoutScheme.substring(0, hostEnd)
+        // Only after a scheme. Without one, an address bar holding `someone@example.com` is a
+        // search for an email address and not a visit to example.com.
+        if (withoutScheme != text) authority = authority.substringAfterLast('@')
+        val host = authority.replace(PORT, "").trimEnd('.').removePrefix("www.")
+        return ParsedUrl(
+            host = IDN.toUnicode(host),
+            path = withoutScheme.substring(hostEnd).substringBefore('#'),
+        )
     }
 
     /**
@@ -73,12 +82,23 @@ object WebMatcher {
         if (rule.startsWith(KEYWORD_PREFIX)) {
             return KEYWORD_PREFIX + rule.removePrefix(KEYWORD_PREFIX).trim()
         }
-        return rule
-            .removePrefix("https://")
-            .removePrefix("http://")
-            .removePrefix("www.")
-            .trimEnd('/')
+        return split(rule).full.trimEnd('/')
     }
+
+    /**
+     * The narrowest of [matchers] that applies to [url], or null if none does.
+     *
+     * A page gets one target, so `youtube.com` and `youtube.com/shorts` compete for a Short, and
+     * the answer has to be the rule written about Shorts whatever order they are stored in. A path
+     * is narrower than a keyword, a keyword than a host, and within each the longer one wins.
+     */
+    fun mostSpecific(url: ParsedUrl, matchers: List<String>): String? =
+        matchers.filter { matches(url, it) }.maxWithOrNull(BY_SPECIFICITY)
+
+    private val BY_SPECIFICITY = compareBy<String>(
+        { canonicalRule(it).let { rule -> if (rule.startsWith(KEYWORD_PREFIX)) 1 else if ('/' in rule) 2 else 0 } },
+        { canonicalRule(it).length },
+    )
 
     /** True if [matcher] applies to [url]. */
     fun matches(url: ParsedUrl, matcher: String): Boolean {
