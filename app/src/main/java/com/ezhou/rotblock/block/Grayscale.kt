@@ -15,7 +15,9 @@ import android.util.Log
  * This writes a **global** secure setting, so the dangerous failure is leaving the phone
  * monochrome. Three defences: the original values are saved to disk *before* the first write, an
  * `active` flag persists across process death, and [restoreOnStart] runs unconditionally when the
- * service connects so a crash mid-greyscale is undone the moment enforcement comes back.
+ * service connects so a crash mid-greyscale is undone the moment enforcement comes back. The flag
+ * outlives a restore that failed: it is the only record of what to put back, and dropping it would
+ * have the next [enable] save the grey as the original.
  *
  * Requires WRITE_SECURE_SETTINGS, which only ADB can grant:
  *   adb shell pm grant com.ezhou.rotblock android.permission.WRITE_SECURE_SETTINGS
@@ -64,11 +66,12 @@ class Grayscale(private val context: Context) {
 
             // Persist BEFORE mutating, so a crash between the two writes still leaves a record of
             // what to put back.
-            prefs.edit()
+            val recorded = prefs.edit()
                 .putInt(PREF_SAVED_ENABLED, previousEnabled)
                 .putInt(PREF_SAVED_MODE, previousMode)
                 .putBoolean(PREF_ACTIVE, true)
                 .commit()
+            if (!recorded) return
             active = true
 
             Settings.Secure.putInt(resolver, KEY_MODE, MODE_MONOCHROME)
@@ -84,19 +87,17 @@ class Grayscale(private val context: Context) {
             active = false
             return
         }
+        if (!isAvailable) return
         try {
             val resolver = context.contentResolver
             val savedEnabled = prefs.getInt(PREF_SAVED_ENABLED, 0)
             val savedMode = prefs.getInt(PREF_SAVED_MODE, MODE_MONOCHROME)
             Settings.Secure.putInt(resolver, KEY_ENABLED, savedEnabled)
             Settings.Secure.putInt(resolver, KEY_MODE, savedMode)
-        } catch (t: Throwable) {
-            Log.e("rotblock", "greyscale restore failed", t)
-        } finally {
-            // Cleared even if the write threw: a stuck flag would stop future restores from
-            // running at all, which is the worse failure.
             prefs.edit().putBoolean(PREF_ACTIVE, false).commit()
             active = false
+        } catch (t: Throwable) {
+            Log.e("rotblock", "greyscale restore failed", t)
         }
     }
 }
