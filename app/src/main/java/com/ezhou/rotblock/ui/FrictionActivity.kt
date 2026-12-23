@@ -7,9 +7,8 @@ import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +41,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.ezhou.rotblock.block.FrictionGate
 import com.ezhou.rotblock.block.Interstitial
 import com.ezhou.rotblock.browser.escapeIntent
@@ -100,21 +105,6 @@ class FrictionActivity : ComponentActivity() {
     )
 
     /**
-     * Bumped every time this screen comes back to the front. The countdown restarts on it.
-     *
-     * The wait has to be *spent on the wait*, and nothing about a coroutine in a stopped activity
-     * says so: start the five seconds, switch away, answer a message, come back, and the countdown
-     * ran the whole time in the background and is already at zero. The gap between the reflex and
-     * the feed is the entire product here, and that path bought it for free.
-     *
-     * Restarting rather than pausing, and on any absence at all rather than a long one: coming back
-     * to a countdown frozen at 2 is a worse thing to have built than coming back to a fresh 5, and
-     * the whole cost of being wrong is a few more seconds of not opening something you did not mean
-     * to open.
-     */
-    private var visit by mutableIntStateOf(0)
-
-    /**
      * Waiting out the friction must not spend the quota of the app underneath -- friction costs
      * time, not allowance. See [Interstitial].
      */
@@ -124,7 +114,6 @@ class FrictionActivity : ComponentActivity() {
         // The service cannot see whether its launch produced anything, and it has to know: a
         // launch that goes nowhere must not be retried on every redraw. See [FrictionGate].
         covering.targetId?.let { FrictionGate.onShown?.invoke(it) }
-        visit++
     }
 
     override fun onStop() {
@@ -133,7 +122,7 @@ class FrictionActivity : ComponentActivity() {
         covering.targetId?.let { FrictionGate.onHidden?.invoke(it) }
     }
 
-    /** A relaunch onto a live instance. Re-entry restarts the wait; [onStart] follows. */
+    /** A relaunch onto a live instance. A different target starts its own wait. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -152,7 +141,7 @@ class FrictionActivity : ComponentActivity() {
 
         // Back is the bypass this screen was built without: it finishes the activity, the app
         // underneath resumes, and no foreground change fires to say so because our own package is
-        // excluded from tracking. The service now re-shows the countdown when the wait was not
+        // excluded from tracking. The service re-shows the countdown when the wait was not
         // served, so pressing back would only flash the app for as long as it takes to notice --
         // and on a website that flash is the live page. So back means what the text button means:
         // you did not want this, and the browser is moved off the page rather than left on it.
@@ -166,7 +155,6 @@ class FrictionActivity : ComponentActivity() {
                     FrictionScreen(
                         label = label,
                         seconds = seconds,
-                        visit = visit,
                         stats = stats,
                         onServed = { target?.let { FrictionGate.onServed?.invoke(it) } },
                         onContinue = { finish() },
@@ -207,25 +195,29 @@ class FrictionActivity : ComponentActivity() {
 private fun FrictionScreen(
     label: String,
     seconds: Int,
-    /** Changes whenever the screen is re-entered, which starts the wait over. */
-    visit: Int,
     stats: DiscouragingStatsResult?,
     /** The wait was actually sat through. The only thing that spends it; see [FrictionGate]. */
     onServed: () -> Unit,
     onContinue: () -> Unit,
     onLeave: () -> Unit,
 ) {
-    var left by remember(visit, seconds) { mutableIntStateOf(seconds) }
+    var left by remember(label, seconds) { mutableIntStateOf(seconds) }
 
-    LaunchedEffect(visit, seconds) {
-        left = seconds
-        while (left > 0) {
-            delay(1_000)
-            left -= 1
+    // The wait has to be spent on the wait. A coroutine that outlived the screen would serve it
+    // while you answered a message somewhere else, so leaving cancels it and coming back starts it
+    // over -- over rather than on from where it was, since a countdown frozen at 2 is not a wait.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, label, seconds) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            left = seconds
+            while (left > 0) {
+                delay(1_000)
+                left -= 1
+            }
+            // Zero, not the tap: waiting it out and then backing out is still waiting it out. What
+            // must not count is a countdown that was merely put on screen.
+            onServed()
         }
-        // Zero, not the tap: waiting it out and then backing out is still waiting it out. What must
-        // not count is a countdown that was merely put on screen.
-        onServed()
     }
 
     val progress by animateFloatAsState(
@@ -237,6 +229,7 @@ private fun FrictionScreen(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.systemBars)
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
