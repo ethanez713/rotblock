@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Process-wide singletons.
@@ -139,10 +140,10 @@ class RotblockApp : Application() {
             runCatching {
                 Rotblock.settings(this@RotblockApp).settings.collect {
                     WorkoutMode.enabled = it.workoutModeEnabled
-                    WorkoutMode.appPackage = it.workoutAppPackage
                     WorkoutMode.capMs = it.workoutCapMinutes * 60_000L
                     WorkoutMode.reminderMs = it.workoutReminderSeconds * 1000L
                     WorkoutMode.allowedPackages = it.workoutAllowedPackages
+                    withContext(Dispatchers.Main) { WorkoutMode.watchApp(it.workoutAppPackage) }
                 }
             }
         }

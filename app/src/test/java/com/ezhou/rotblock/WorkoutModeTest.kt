@@ -1,8 +1,11 @@
 package com.ezhou.rotblock
 
+import android.app.Notification
 import com.ezhou.rotblock.workout.WorkoutMode
+import com.ezhou.rotblock.workout.isLiveWorkout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -21,12 +24,11 @@ class WorkoutModeTest {
     @Before
     fun resetState() {
         WorkoutMode.onChanged = null
-        // startManually() is the only public path that clears a pending dismissal -- going
-        // through it and then ending immediately is a full reset with no test-only backdoor.
-        WorkoutMode.startManually()
         WorkoutMode.endManually()
+        WorkoutMode.onWorkoutGone()
         WorkoutMode.enabled = true
-        WorkoutMode.appPackage = "io.strongapp.strong"
+        WorkoutMode.onAppChanged = null
+        WorkoutMode.watchApp("io.strongapp.strong")
         WorkoutMode.capMs = 3 * HOUR
         WorkoutMode.reminderMs = MIN
         WorkoutMode.allowedPackages = emptySet()
@@ -212,9 +214,69 @@ class WorkoutModeTest {
     fun `a genuinely new workout starts the mode again after a dismissal`() {
         WorkoutMode.onWorkoutSeen(NOW, NOW)
         WorkoutMode.endManually()
+        WorkoutMode.onWorkoutGone()
         val laterStart = NOW + HOUR
         WorkoutMode.onWorkoutSeen(laterStart, laterStart)
         assertEquals(WorkoutMode.Source.NOTIFICATION, WorkoutMode.source)
         assertEquals(laterStart, WorkoutMode.startedAtMs)
+    }
+
+    @Test
+    fun `an app that re-stamps its notification cannot push the cap back forever`() {
+        WorkoutMode.onWorkoutSeen(0L, NOW)
+        for (m in 1..200L) WorkoutMode.onWorkoutSeen(NOW + m * MIN, NOW + m * MIN)
+        assertEquals(NOW, WorkoutMode.startedAtMs)
+        assertNull(WorkoutMode.activeUntilMs(NOW + 200 * MIN))
+    }
+
+    @Test
+    fun `a dismissal holds against a re-stamped re-post`() {
+        WorkoutMode.onWorkoutSeen(0L, NOW)
+        WorkoutMode.endManually()
+        WorkoutMode.onWorkoutSeen(0L, NOW + MIN)
+        WorkoutMode.onWorkoutSeen(NOW + 2 * MIN, NOW + 2 * MIN)
+        assertEquals(WorkoutMode.Source.NONE, WorkoutMode.source)
+    }
+
+    @Test
+    fun `ending a manual workout dismisses the notification that is up behind it`() {
+        WorkoutMode.startManually(NOW)
+        WorkoutMode.onWorkoutSeen(NOW, NOW)
+        WorkoutMode.endManually()
+        WorkoutMode.onWorkoutSeen(NOW, NOW + MIN)
+        assertEquals(WorkoutMode.Source.NONE, WorkoutMode.source)
+    }
+
+    @Test
+    fun `ending a manual workout with no notification leaves the next one free to start`() {
+        WorkoutMode.startManually(NOW)
+        WorkoutMode.endManually()
+        WorkoutMode.onWorkoutSeen(NOW + HOUR, NOW + HOUR)
+        assertEquals(WorkoutMode.Source.NOTIFICATION, WorkoutMode.source)
+    }
+
+    // --- which app is watched ---
+
+    @Test
+    fun `choosing another workout app drops the old one's workout and looks for the new one's`() {
+        var rescans = 0
+        WorkoutMode.onAppChanged = { rescans++ }
+        WorkoutMode.onWorkoutSeen(NOW, NOW)
+
+        WorkoutMode.watchApp("io.strongapp.strong")
+        assertEquals(WorkoutMode.Source.NOTIFICATION, WorkoutMode.source)
+        assertEquals(0, rescans)
+
+        WorkoutMode.watchApp("com.example.gym")
+        assertEquals(WorkoutMode.Source.NONE, WorkoutMode.source)
+        assertEquals(1, rescans)
+    }
+
+    @Test
+    fun `only the chosen app's ongoing notification is a workout`() {
+        val ongoing = Notification.FLAG_ONGOING_EVENT
+        assertTrue(isLiveWorkout("com.example.gym", ongoing or Notification.FLAG_NO_CLEAR, "com.example.gym"))
+        assertFalse(isLiveWorkout("com.example.bank", ongoing, "com.example.gym"))
+        assertFalse(isLiveWorkout("com.example.gym", Notification.FLAG_AUTO_CANCEL, "com.example.gym"))
     }
 }

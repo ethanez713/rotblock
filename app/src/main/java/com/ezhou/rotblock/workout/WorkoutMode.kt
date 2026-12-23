@@ -24,6 +24,7 @@ object WorkoutMode {
 
     @Volatile var enabled: Boolean = false
     @Volatile var appPackage: String = "io.strongapp.strong"
+        private set
     @Volatile var capMs: Long = 3 * 60 * 60 * 1000L
     @Volatile var reminderMs: Long = 60_000L
 
@@ -51,12 +52,17 @@ object WorkoutMode {
         listenerConnected = value
     }
 
+    /** Whether the workout app's ongoing notification is up, whichever [source] is live. */
+    private var notificationUp = false
+
     /**
-     * The resolved start of a NOTIFICATION-sourced workout that [endManually] most recently
-     * dismissed, or null. Strong re-posts its ongoing notification on every logged set, and
-     * without this a dismissal would be undone by the very next re-post -- see [endManually].
+     * Set when [endManually] is called with that notification still up, and held until it goes.
+     *
+     * It is re-posted on every logged set, and each one would otherwise undo the dismissal. Tied to
+     * the notification rather than to its `when`, because an app that rebuilds its notification
+     * stamps every re-post with a new one.
      */
-    @Volatile private var dismissedNotificationStartMs: Long? = null
+    private var notificationDismissed = false
 
     /**
      * Fired whenever liveness or the start time actually changes -- never on a call that leaves
@@ -126,28 +132,40 @@ object WorkoutMode {
 
     /** Called by [WorkoutListener] only, on every sighting of the ongoing notification. */
     fun onWorkoutSeen(notificationWhenMs: Long, nowMs: Long = System.currentTimeMillis()) {
-        // A manual start is not overridden by the listener seeing the same app's notification --
-        // whichever source is already live stays live, and the two never fight over startedAtMs.
-        if (source == Source.MANUAL) return
-        val resolvedStart = workoutStartFrom(notificationWhenMs, nowMs)
-        // A dismissal names a specific resolved start, not "any notification" -- Strong re-posts
-        // seconds after "end workout mode" is tapped, and without this the very next re-post would
-        // resurrect the mode the user just ended. A *different* start (a new workout) is not what
-        // was dismissed and must start the mode again normally.
-        if (resolvedStart == dismissedNotificationStartMs) return
-        val changed = source != Source.NOTIFICATION || startedAtMs != resolvedStart
+        notificationUp = true
+        // Whichever source is already live stays live and keeps its start. A re-post must not move
+        // it: the cap is measured from there, and would never be reached.
+        if (source != Source.NONE || notificationDismissed) return
         source = Source.NOTIFICATION
-        startedAtMs = resolvedStart
-        if (changed) onChanged?.invoke()
+        startedAtMs = workoutStartFrom(notificationWhenMs, nowMs)
+        onChanged?.invoke()
     }
 
     /** Called by [WorkoutListener] when Strong's ongoing notification is gone. */
-    fun onWorkoutGone() = clearNotificationSource()
+    fun onWorkoutGone() {
+        notificationDismissed = false
+        clearNotificationSource()
+    }
 
-    /** Called by [WorkoutListener] on disconnect, and at its teardown. Clears NOTIFICATION only. */
+    /**
+     * Called by [WorkoutListener] on disconnect, and at its teardown. Clears NOTIFICATION only, and
+     * keeps a dismissal: the notification may well still be up when the listener comes back.
+     */
     fun onListenerDisconnected() = clearNotificationSource()
 
+    /** Switches which app is watched, dropping whatever the previous one's notification said. */
+    fun watchApp(pkg: String) {
+        if (pkg == appPackage) return
+        appPackage = pkg
+        onWorkoutGone()
+        onAppChanged?.invoke()
+    }
+
+    /** Set by [WorkoutListener] while connected, so a newly chosen app's live workout is found. */
+    @Volatile var onAppChanged: (() -> Unit)? = null
+
     private fun clearNotificationSource() {
+        notificationUp = false
         if (source != Source.NOTIFICATION) return
         source = Source.NONE
         startedAtMs = 0L
@@ -159,7 +177,7 @@ object WorkoutMode {
         val changed = source != Source.MANUAL || startedAtMs != nowMs
         source = Source.MANUAL
         startedAtMs = nowMs
-        dismissedNotificationStartMs = null
+        notificationDismissed = false
         if (changed) onChanged?.invoke()
     }
 
@@ -170,7 +188,7 @@ object WorkoutMode {
      */
     fun endManually() {
         if (source == Source.NONE) return
-        if (source == Source.NOTIFICATION) dismissedNotificationStartMs = startedAtMs
+        notificationDismissed = notificationUp
         source = Source.NONE
         startedAtMs = 0L
         onChanged?.invoke()

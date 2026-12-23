@@ -4,7 +4,8 @@
 app holds. Android offers no way to scope one to a single package, so **the narrowing is in code and
 has to stay checkable**:
 
-- Both callbacks return on their first line unless the package matches the configured one. `extras`
+- Both callbacks return on their first line unless the package matches the configured one, and the
+  scan they lead to keeps only that package's ongoing notification (`isLiveWorkout`). `extras`
   is never touched, for any package — including the workout app's.
 - The only values that ever leave a `StatusBarNotification` are one flag bit and `when`. No title, no
   text, no channel, no id.
@@ -13,7 +14,7 @@ has to stay checkable**:
   timestamps — and nothing else may be added to it.
 - There is no `INTERNET` permission and there must never be one, so egress is impossible rather than
   merely avoided.
-- A unit test asserts the listener ignores a non-configured package, so the first rule cannot rot
+- `WorkoutModeTest` asserts `isLiveWorkout` rejects every other package, so the first rule cannot rot
   silently.
 
 The signal itself is measured, not assumed. Strong (`io.strongapp.strong`) posts exactly one
