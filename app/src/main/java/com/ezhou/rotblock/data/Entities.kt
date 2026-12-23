@@ -15,9 +15,8 @@ import com.ezhou.rotblock.quota.UsageSession
  * One target's foreground time on one budget-day, after site and feed time has been taken out of
  * the browser or host app it was measured inside.
  *
- * Derived, and rebuilt by [com.ezhou.rotblock.insights.DailyRollup]. Export and diagnostic
- * captures leave the table out: a frozen copy of something that can be re-folded is not a source
- * of truth, and a capture has nothing to ask it.
+ * Written once by [com.ezhou.rotblock.insights.DailyRollup] and not rebuildable after: Android
+ * drops the events it is folded from after about ten days, so this is the only copy.
  */
 @Entity(tableName = "daily_usage", primaryKeys = ["dayStartMs", "key"])
 data class DailyUsage(

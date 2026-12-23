@@ -1,5 +1,6 @@
 package com.ezhou.rotblock.data
 
+import com.ezhou.rotblock.policy.Policy
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -16,10 +17,9 @@ suspend fun buildExport(db: RotblockDatabase, settings: RotblockSettings, nowMs:
     val policies = db.policyDao().getAll()
     // endMs and tsMs are epoch milliseconds, always positive, so sinceMs = 0 is every row ever
     // written -- there is no getAll() on these DAOs because nothing but export needs one.
-    // daily_usage is not here: those rows are re-folded from UsageStats and the ledger, so a
-    // frozen copy would be a second source for something the table itself does not treat as one.
     val usageSessions = db.usageDao().since(0L)
     val auditEvents = db.auditDao().since(0L)
+    val dailyUsage = db.dailyUsageDao().between(0L, Long.MAX_VALUE)
 
     val policiesJson = JSONArray(policies.map { p ->
         JSONObject()
@@ -34,7 +34,7 @@ suspend fun buildExport(db: RotblockDatabase, settings: RotblockSettings, nowMs:
             .put("grayscale", p.grayscale)
             .put("poolSeconds", p.poolSeconds)
             .put("schedule", p.schedule.encode())
-            .put("members", com.ezhou.rotblock.policy.Policy.encodeMembers(p.members))
+            .put("members", Policy.encodeMembers(p.members))
             .put("createdAtMs", p.createdAtMs)
             .put("updatedAtMs", p.updatedAtMs)
     })
@@ -60,9 +60,18 @@ suspend fun buildExport(db: RotblockDatabase, settings: RotblockSettings, nowMs:
             .put("overBudget", e.overBudget)
     })
 
+    val dailyUsageJson = JSONArray(dailyUsage.map { d ->
+        JSONObject()
+            .put("dayStartMs", d.dayStartMs)
+            .put("key", d.key)
+            .put("ms", d.ms)
+    })
+
     val settingsJson = JSONObject()
         .put("pausedUntilMs", settings.pausedUntilMs)
         .put("pausedTargets", JSONObject(settings.pausedTargets))
+        .put("pausedSinceMs", settings.pausedSinceMs)
+        .put("pausedTargetsSince", JSONObject(settings.pausedTargetsSince))
         .put("cooldownSeconds", settings.cooldownSeconds)
         .put("maxPausesPerDay", settings.maxPausesPerDay)
         .put("maxPauseMinutesPerDay", settings.maxPauseMinutesPerDay)
@@ -77,6 +86,14 @@ suspend fun buildExport(db: RotblockDatabase, settings: RotblockSettings, nowMs:
         .put("onboardedAtMs", settings.onboardedAtMs)
         .put("accessibilityConsentAtMs", settings.accessibilityConsentAtMs)
         .put("detectionCounters", settings.detectionCounters)
+        .put("revealAddressBar", settings.revealAddressBar)
+        .put("blockTestAtMs", settings.blockTestAtMs)
+        .put("blockTestSeen", settings.blockTestSeen)
+        .put("workoutModeEnabled", settings.workoutModeEnabled)
+        .put("workoutAppPackage", settings.workoutAppPackage)
+        .put("workoutCapMinutes", settings.workoutCapMinutes)
+        .put("workoutReminderSeconds", settings.workoutReminderSeconds)
+        .put("workoutAllowedPackages", JSONArray(settings.workoutAllowedPackages.sorted()))
 
     return JSONObject()
         .put("format", 1)
@@ -85,5 +102,6 @@ suspend fun buildExport(db: RotblockDatabase, settings: RotblockSettings, nowMs:
         .put("settings", settingsJson)
         .put("auditEvents", auditEventsJson)
         .put("usageSessions", usageSessionsJson)
+        .put("dailyUsage", dailyUsageJson)
         .toString(2)
 }

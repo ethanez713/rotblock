@@ -3,11 +3,15 @@ package com.ezhou.rotblock
 import com.ezhou.rotblock.audit.AuditEvent
 import com.ezhou.rotblock.audit.AuditLog
 import com.ezhou.rotblock.data.AuditDao
+import com.ezhou.rotblock.data.DailyUsage
+import com.ezhou.rotblock.data.DailyUsageDao
 import com.ezhou.rotblock.data.PendingChange
 import com.ezhou.rotblock.data.PendingChangeDao
 import com.ezhou.rotblock.data.PolicyDao
 import com.ezhou.rotblock.data.RelaxationSettings
 import com.ezhou.rotblock.data.RotblockSettings
+import com.ezhou.rotblock.data.UsageDao
+import com.ezhou.rotblock.data.UsageSessionEntity
 import com.ezhou.rotblock.pause.PauseState
 import com.ezhou.rotblock.policy.Policy
 import kotlinx.coroutines.CoroutineScope
@@ -69,6 +73,47 @@ class FakeAuditDao : AuditDao {
 
     override suspend fun prune(beforeMs: Long) {
         rows.removeAll { it.tsMs < beforeMs }
+    }
+}
+
+class FakeUsageDao : UsageDao {
+    val rows = LinkedHashMap<Long, UsageSessionEntity>()
+    var insertFailure: Exception? = null
+
+    override suspend fun since(sinceMs: Long) = rows.values.filter { it.endMs >= sinceMs }
+    override suspend fun forTargetSince(targetId: String, sinceMs: Long) =
+        since(sinceMs).filter { it.targetId == targetId }
+
+    override suspend fun insert(session: UsageSessionEntity): Long {
+        insertFailure?.let { throw it }
+        val id = rows.size + 1L
+        rows[id] = session.copy(id = id)
+        return id
+    }
+
+    override suspend fun updateEnd(id: Long, endMs: Long) {
+        rows[id] = rows.getValue(id).copy(endMs = endMs)
+    }
+
+    override suspend fun prune(beforeMs: Long) {
+        rows.values.removeAll { it.endMs < beforeMs }
+    }
+}
+
+class FakeDailyUsageDao : DailyUsageDao {
+    val rows = mutableListOf<DailyUsage>()
+
+    override suspend fun between(fromMs: Long, toMs: Long) = rows.filter { it.dayStartMs in fromMs until toMs }
+    override suspend fun deleteDays(dayStarts: List<Long>) {
+        rows.removeAll { it.dayStartMs in dayStarts }
+    }
+
+    override suspend fun upsertAll(rows: List<DailyUsage>) {
+        this.rows += rows
+    }
+
+    override suspend fun prune(beforeMs: Long) {
+        rows.removeAll { it.dayStartMs < beforeMs }
     }
 }
 

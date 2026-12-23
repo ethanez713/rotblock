@@ -5,19 +5,15 @@ import androidx.room.InvalidationTracker
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import com.ezhou.rotblock.audit.AuditEvent
 import com.ezhou.rotblock.audit.AuditType
-import com.ezhou.rotblock.data.AuditDao
-import com.ezhou.rotblock.data.DailyUsageDao
-import com.ezhou.rotblock.data.PendingChange
+import com.ezhou.rotblock.data.DailyUsage
 import com.ezhou.rotblock.data.PendingChangeDao
-import com.ezhou.rotblock.data.PolicyDao
 import com.ezhou.rotblock.data.RotblockDatabase
 import com.ezhou.rotblock.data.RotblockSettings
-import com.ezhou.rotblock.data.UsageDao
 import com.ezhou.rotblock.data.UsageSessionEntity
 import com.ezhou.rotblock.data.buildExport
 import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.policy.TargetKind
-import kotlinx.coroutines.flow.Flow
+import java.lang.reflect.Modifier
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -25,55 +21,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * There is no `getAll()` on [UsageDao] or [AuditDao] beyond export -- `buildExport` reads
- * everything through `since(0L)`, since every stored timestamp is a positive epoch ms.
- *
- * A real in-memory Room database is not reachable from this plain-JVM test target (Room's
- * default SQLite driver needs a real Android runtime, which nothing here provides), so this
- * fakes the four DAOs directly and wraps them in a minimal [RotblockDatabase] that only
- * overrides the dao getters `buildExport` actually calls.
+ * A real Room database is not reachable from a plain-JVM test: its SQLite driver needs an Android
+ * runtime. So this wraps fake DAOs in a [RotblockDatabase] whose only working part is handing them out.
  */
 class ExportTest {
     private fun fakeDb(
         policies: List<Policy> = emptyList(),
         sessions: List<UsageSessionEntity> = emptyList(),
         events: List<AuditEvent> = emptyList(),
+        days: List<DailyUsage> = emptyList(),
     ): RotblockDatabase = object : RotblockDatabase() {
-        override fun policyDao() = object : PolicyDao {
-            override fun observeAll(): Flow<List<Policy>> = error("unused in export")
-            override suspend fun getAll() = policies
-            override suspend fun get(id: String): Policy? = error("unused in export")
-            override suspend fun upsert(policy: Policy) = error("unused in export")
-            override suspend fun delete(policy: Policy) = error("unused in export")
-        }
-
-        override fun usageDao() = object : UsageDao {
-            override suspend fun since(sinceMs: Long) = sessions
-            override suspend fun forTargetSince(targetId: String, sinceMs: Long) = error("unused in export")
-            override suspend fun insert(session: UsageSessionEntity) = error("unused in export")
-            override suspend fun updateEnd(id: Long, endMs: Long) = error("unused in export")
-            override suspend fun prune(beforeMs: Long) = error("unused in export")
-        }
-
-        override fun auditDao() = object : AuditDao {
-            override suspend fun insert(event: AuditEvent) = error("unused in export")
-            override suspend fun recent(limit: Int) = error("unused in export")
-            override fun observePage(limit: Int, offset: Int): Flow<List<AuditEvent>> = error("unused in export")
-            override fun observeCount(): Flow<Int> = error("unused in export")
-            override suspend fun since(sinceMs: Long) = events
-            override suspend fun lastTimestampOf(type: String): Long? = error("unused in export")
-            override suspend fun prune(beforeMs: Long) = error("unused in export")
-        }
-
-        override fun dailyUsageDao(): DailyUsageDao = error("unused in export")
-
-        override fun pendingChangeDao() = object : PendingChangeDao {
-            override fun observeAll(): Flow<List<PendingChange>> = error("unused in export")
-            override suspend fun due(nowMs: Long) = error("unused in export")
-            override suspend fun insert(change: PendingChange) = error("unused in export")
-            override suspend fun delete(id: Long) = error("unused in export")
-            override suspend fun deleteForTarget(targetId: String) = error("unused in export")
-        }
+        override fun policyDao() = FakePolicyDao(*policies.toTypedArray())
+        override fun usageDao() = FakeUsageDao().apply { sessions.forEach { runBlocking { insert(it) } } }
+        override fun auditDao() = FakeAuditDao().apply { rows += events }
+        override fun dailyUsageDao() = FakeDailyUsageDao().apply { rows += days }
+        override fun pendingChangeDao(): PendingChangeDao = error("unused in export")
 
         override fun createOpenHelper(config: DatabaseConfiguration): SupportSQLiteOpenHelper = error("unused in export")
         // RoomDatabase's own constructor calls this eagerly, so it must return something rather
@@ -138,5 +100,25 @@ class ExportTest {
         assertEquals(42L, json.getLong("pausedUntilMs"))
         assertEquals(90, json.getInt("cooldownSeconds"))
         assertEquals(false, json.getBoolean("hudEnabled"))
+    }
+
+    /** The screen promises every setting, so one added later has to be added here too. */
+    @Test
+    fun `no setting is left out`() = runBlocking {
+        val json = JSONObject(buildExport(fakeDb(), RotblockSettings(), nowMs = 0)).getJSONObject("settings")
+        val declared = RotblockSettings::class.java.declaredFields
+            .filterNot { it.isSynthetic || Modifier.isStatic(it.modifiers) }
+            .map { it.name }
+        assertEquals(declared.toSet(), json.keys().asSequence().toSet())
+    }
+
+    @Test
+    fun `the rolled-up days go out, being the only copy of them`() = runBlocking {
+        val days = listOf(DailyUsage(1_000, "app:com.example.game", 60_000))
+        val json = JSONObject(buildExport(fakeDb(days = days), RotblockSettings(), nowMs = 0))
+        val day = json.getJSONArray("dailyUsage").getJSONObject(0)
+        assertEquals(1_000L, day.getLong("dayStartMs"))
+        assertEquals("app:com.example.game", day.getString("key"))
+        assertEquals(60_000L, day.getLong("ms"))
     }
 }

@@ -1,6 +1,5 @@
 package com.ezhou.rotblock
 
-import com.ezhou.rotblock.data.UsageDao
 import com.ezhou.rotblock.data.UsageSessionEntity
 import com.ezhou.rotblock.quota.USAGE_RETENTION_MS
 import com.ezhou.rotblock.quota.UsageLedger
@@ -21,30 +20,6 @@ import org.junit.Test
 private const val REDDIT = "web:reddit.com"
 private const val YOUTUBE = "web:youtube.com"
 private const val NOW = 1_800_000_000_000L
-
-private class FakeUsageDao : UsageDao {
-    val rows = LinkedHashMap<Long, UsageSessionEntity>()
-    var insertFailure: Exception? = null
-
-    override suspend fun since(sinceMs: Long) = rows.values.filter { it.endMs >= sinceMs }
-    override suspend fun forTargetSince(targetId: String, sinceMs: Long) =
-        since(sinceMs).filter { it.targetId == targetId }
-
-    override suspend fun insert(session: UsageSessionEntity): Long {
-        insertFailure?.let { throw it }
-        val id = rows.size + 1L
-        rows[id] = session.copy(id = id)
-        return id
-    }
-
-    override suspend fun updateEnd(id: Long, endMs: Long) {
-        rows[id] = rows.getValue(id).copy(endMs = endMs)
-    }
-
-    override suspend fun prune(beforeMs: Long) {
-        rows.values.removeAll { it.endMs < beforeMs }
-    }
-}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class UsageLedgerTest {
