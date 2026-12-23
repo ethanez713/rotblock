@@ -9,7 +9,7 @@ enum class ChangeDirection { STRENGTHENING, WEAKENING, NEUTRAL }
  * That way a decision made calmly takes effect immediately, and a decision made while you are
  * itching to scroll has to survive an hour before it counts for anything.
  *
- * Two deliberate choices:
+ * The deliberate choices:
  * - **Any weakening dimension makes the whole edit a weakening.** Raising a quota while also
  *   adding friction is still delayed. Mixed edits fail closed.
  * - **Disabling is the most permissive state there is**, more so than any quota, because it turns
@@ -19,6 +19,8 @@ enum class ChangeDirection { STRENGTHENING, WEAKENING, NEUTRAL }
  *   whose members merely *moved* -- one dropped, one added -- is therefore a weakening, which is
  *   the same fail-closed reading a schedule that moved gets, and for the same reason: the edit
  *   somebody makes at 9pm is the one that drops the site they want.
+ * - **A longer sitting is a weakening even at the same ratio.** Three minutes an hour and an hour a
+ *   day let through nearly the same fraction, and only one of them is an hour of scrolling tonight.
  * - **A schedule that merely moved counts as a weakening.** Comparing how many hours each covers
  *   would call "block it 9-to-5" and "block it 5-to-1am" the same edit, and the second one is
  *   exactly the edit somebody makes at 9pm. So the only instant schedule change is one whose new
@@ -57,6 +59,8 @@ object PolicyChange {
         val hoursLost = bothOn && !new.schedule.coversAllOf(old.schedule)
         val hoursGained = bothOn && !old.schedule.coversAllOf(new.schedule)
 
+        val longerSitting = bothOn && (new.quotaSeconds ?: 0) > (old.quotaSeconds ?: 0)
+
         // Unlike the schedule, membership is compared whether or not the rule is on. Switching a
         // group off is already the largest weakening [permissiveness] can express, and switching
         // one on with members attached is a strengthening on that count alone -- so there is no
@@ -66,6 +70,7 @@ object PolicyChange {
         val membersGained = !old.members.containsAll(new.members)
 
         val weakens = newPerm > oldPerm ||
+            longerSitting ||
             new.frictionSeconds < old.frictionSeconds ||
             new.poolSeconds > old.poolSeconds ||
             (old.grayscale && !new.grayscale) ||

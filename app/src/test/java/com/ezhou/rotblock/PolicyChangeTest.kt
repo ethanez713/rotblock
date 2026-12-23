@@ -76,6 +76,14 @@ class PolicyChangeTest {
     }
 
     @Test
+    fun `a longer sitting is weakening even when the share of time does not grow`() {
+        val threeAnHour = p(quotaSeconds = 180, windowSeconds = 3600)
+        val hourADay = p(quotaSeconds = 3600, windowSeconds = 86_400)
+        assertEquals(ChangeDirection.WEAKENING, classify(threeAnHour, hourADay))
+        assertEquals(ChangeDirection.WEAKENING, classify(hourADay, threeAnHour))
+    }
+
+    @Test
     fun `same quota over a longer window is stricter`() {
         // 3 min a day is a tighter leash than 3 min an hour.
         val perHour = p(quotaSeconds = 180, windowSeconds = 3600)
