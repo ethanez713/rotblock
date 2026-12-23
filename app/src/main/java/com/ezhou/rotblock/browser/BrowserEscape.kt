@@ -2,8 +2,10 @@ package com.ezhou.rotblock.browser
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.annotation.RequiresApi
 
 /**
  * Sends [browserPackage] to [BrowserRegistry.ESCAPE_URL] -- the one way this app moves a browser
@@ -27,9 +29,11 @@ fun escapeIntent(browserPackage: String): Intent =
  *
  * `ACTION_IME_ENTER` is API 30+; callers gate on that before calling this.
  *
- * Stops at the first action that fails. In particular, a `false` from `ACTION_SET_TEXT` means the
- * field never received the URL, so pressing enter next would submit whatever was in it before.
+ * False means nothing was submitted. A refused `ACTION_SET_TEXT` stops it short, because pressing
+ * enter next would submit whatever was in the field before; focus and selection are only there to
+ * help and may be refused.
  */
+@RequiresApi(Build.VERSION_CODES.R)
 fun typeEscape(bar: AccessibilityNodeInfo, url: String): Boolean {
     bar.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
     bar.performAction(AccessibilityNodeInfo.ACTION_CLICK)
@@ -42,6 +46,5 @@ fun typeEscape(bar: AccessibilityNodeInfo, url: String): Boolean {
         putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, url.length)
     }
     bar.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selectAll)
-    bar.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
-    return true
+    return bar.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
 }
