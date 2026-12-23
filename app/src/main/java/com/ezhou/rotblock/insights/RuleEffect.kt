@@ -19,7 +19,6 @@ private const val MIN_DAYS_WITH_DATA = 4
 data class RuleEffect(
     val blocksShown: Int,
     val pausesPastIt: Int,
-    val weakenings: Int,
     val firstHalfDailyMeanMs: Long?,
     val secondHalfDailyMeanMs: Long?,
     val hasEnoughHistory: Boolean,
@@ -36,12 +35,11 @@ fun effectOf(
     events: List<AuditEvent>,
     nowMs: Long,
 ): RuleEffect {
-    val ownEvents = events.filter { it.targetId == policy.id }
-    val blocksShown = ownEvents.count { it.type == AuditType.BLOCK_SHOWN }
-    val pausesPastIt = ownEvents.count { it.type == AuditType.PAUSE_STARTED }
-    val weakenings = ownEvents.count {
-        it.type == AuditType.WEAKENING_APPLIED || it.type == AuditType.POLICY_STRENGTHENED
-    }
+    // A block is filed under the rule that refused, a pause under what was paused: the whole group,
+    // or one member of it.
+    val pausable = policy.chargedTargets + policy.id
+    val blocksShown = events.count { it.type == AuditType.BLOCK_SHOWN && it.targetId == policy.id }
+    val pausesPastIt = events.count { it.type == AuditType.PAUSE_STARTED && it.targetId in pausable }
 
     val windowMs = TREND_WINDOW_DAYS * DAY_MS
     val windowStart = nowMs - windowMs
@@ -54,7 +52,6 @@ fun effectOf(
     return RuleEffect(
         blocksShown = blocksShown,
         pausesPastIt = pausesPastIt,
-        weakenings = weakenings,
         firstHalfDailyMeanMs = firstHalf,
         secondHalfDailyMeanMs = secondHalf,
         hasEnoughHistory = oldEnough && firstHalf != null && secondHalf != null,

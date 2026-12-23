@@ -140,7 +140,7 @@ class PauseRequestActivity : ComponentActivity() {
                 val m = Policy.decodeMembers(members.getOrNull(i))
                 if (m.isEmpty()) continue
                 val name = labels.getOrElse(i) { "group" }
-                options += ScopeOption("All of $name", PauseScope.Scoped(m, "group $name"))
+                options += ScopeOption("All of $name", PauseScope.Scoped(m, "group $name", groupId = ids[i]))
             }
         }
         options += ScopeOption("Everything", PauseScope.Everything)

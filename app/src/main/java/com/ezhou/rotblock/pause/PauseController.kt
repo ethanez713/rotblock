@@ -3,19 +3,20 @@ package com.ezhou.rotblock.pause
 import com.ezhou.rotblock.audit.AuditLog
 import com.ezhou.rotblock.audit.AuditType
 import com.ezhou.rotblock.data.AuditDao
-import com.ezhou.rotblock.data.SettingsRepository
+import com.ezhou.rotblock.data.RelaxationSettings
 import com.ezhou.rotblock.workout.WorkoutMode
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
- * Owns the one piece of state that decides whether blocking is currently relaxed:
- * `Settings.pausedUntilMs`.
+ * Owns the one piece of state that decides whether blocking is currently relaxed: [PauseState].
  *
  * There is no "paused" boolean and no timer that ends a pause. A pause is a deadline written to
  * disk, and every read compares it against the clock, so a crash, a force-stop or a reboot all
  * resume blocking on their own. Removing that guarantee removes the whole point of the app.
  */
 class PauseController(
-    private val settings: SettingsRepository,
+    private val settings: RelaxationSettings,
     private val auditDao: AuditDao,
     private val audit: AuditLog,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -24,28 +25,11 @@ class PauseController(
      * Cached for the accessibility service, which reads it on every window change and cannot
      * afford a suspending DataStore read. Kept fresh by [refresh] and by every mutation here.
      */
-    @Volatile var pausedUntilMs: Long = 0L
+    @Volatile var pauses: PauseState = PauseState()
         private set
 
-    /**
-     * Per-target pause deadlines, cached for the service the same way [pausedUntilMs] is. The narrow
-     * scopes: "this app" is one entry, "this group" is one per member, "everything" is
-     * [pausedUntilMs] instead. Kept fresh by [refresh] and every mutation here.
-     */
-    @Volatile var pausedTargets: Map<String, Long> = emptyMap()
-        private set
-
-    /**
-     * Grant times for the current pauses -- [pausedSinceMs] for the global one, [pausedTargetsSince]
-     * per scoped target -- cached the same way the deadlines above are. The pause squircle drains
-     * its border against `until - since`; nothing in enforcement reads either. See
-     * [effectivePauseSince].
-     */
-    @Volatile var pausedSinceMs: Long = 0L
-        private set
-
-    @Volatile var pausedTargetsSince: Map<String, Long> = emptyMap()
-        private set
+    /** Two overlapping requests must both count: each one extends what the other left. */
+    private val writing = Mutex()
 
     /**
      * Deadline of the most recently logged expiry, so one is never recorded twice.
@@ -59,11 +43,7 @@ class PauseController(
     @Volatile private var expirySeedLoaded = false
 
     suspend fun refresh() {
-        val s = settings.current()
-        pausedUntilMs = s.pausedUntilMs
-        pausedTargets = s.pausedTargets
-        pausedSinceMs = s.pausedSinceMs
-        pausedTargetsSince = s.pausedTargetsSince
+        writing.withLock { pauses = settings.current().pauses }
         if (!expirySeedLoaded) {
             lastLoggedExpiryMs =
                 runCatching { auditDao.lastTimestampOf(AuditType.PAUSE_EXPIRED.name) }
@@ -73,29 +53,10 @@ class PauseController(
         noteExpiryIfNeeded()
     }
 
-    fun isPaused(nowMs: Long = clock()): Boolean = nowMs < pausedUntilMs
+    /** The engine takes one pause deadline per target and knows nothing of scopes; this is it. */
+    fun effectivePauseUntil(targetId: String): Long = pauses.untilFor(targetId)
 
-    fun remainingMs(nowMs: Long = clock()): Long = (pausedUntilMs - nowMs).coerceAtLeast(0L)
-
-    /**
-     * When blocking is relaxed for [targetId]: the later of the global pause and this target's own
-     * scoped pause. This is the single value enforcement folds -- the engine is unchanged and still
-     * takes one pause deadline, because a global pause covers every target and a scoped one covers
-     * exactly itself.
-     */
-    fun effectivePauseUntil(targetId: String): Long =
-        maxOf(pausedUntilMs, pausedTargets[targetId] ?: 0L)
-
-    /**
-     * The grant time of whichever pause [effectivePauseUntil] returns -- the scoped one when it is
-     * the later deadline, the global one otherwise. Paired with that deadline, it gives the pause
-     * squircle the span to drain its border against. 0 when the governing pause predates anchor
-     * tracking, which the caller reads as "draw a full, non-draining border".
-     */
-    fun effectivePauseSince(targetId: String): Long {
-        val scopedUntil = pausedTargets[targetId] ?: 0L
-        return if (scopedUntil > pausedUntilMs) pausedTargetsSince[targetId] ?: 0L else pausedSinceMs
-    }
+    fun effectivePauseSince(targetId: String): Long = pauses.sinceFor(targetId)
 
     /**
      * Records PAUSE_EXPIRED once a pause deadline has passed.
@@ -106,7 +67,7 @@ class PauseController(
      * noticed at 21:00 would read, wrongly, as six and a half hours of unblocked phone.
      */
     fun noteExpiryIfNeeded(nowMs: Long = clock()) {
-        val deadline = pausedUntilMs
+        val deadline = pauses.untilMs
         if (deadline <= 0L || nowMs < deadline || deadline <= lastLoggedExpiryMs) return
         lastLoggedExpiryMs = deadline
         audit.record(
@@ -137,9 +98,9 @@ class PauseController(
      * Starts a pause of [minutes], extending any pause already running.
      *
      * [emergency] records that the user skipped the cooldown. It never causes the request to be
-     * refused -- "I actually need this now" has to have an answer, or you end up disabling
-     * policies wholesale again, which is the failure this app exists to prevent. The cost of an
-     * emergency skip is that it is loud in the log, not that it is denied.
+     * refused or trimmed to the budget -- "I actually need this now" has to have an answer, or you
+     * end up disabling policies wholesale again, which is the failure this app exists to prevent.
+     * The cost of an emergency skip is that it is loud in the log, not that it is denied.
      */
     suspend fun startPause(
         minutes: Int,
@@ -147,52 +108,16 @@ class PauseController(
         emergency: Boolean = false,
         reason: String? = null,
         nowMs: Long = clock(),
-    ): PauseResult {
+    ): PauseResult = writing.withLock {
         val status = budgetStatus(nowMs)
-        val granted = status.grantableMinutes(minutes)
-
-        if (granted == null && !emergency) {
-            return PauseResult.Denied(status)
-        }
-        val effectiveMinutes = granted ?: minutes
-        val overBudget = granted == null || granted < minutes
-        val addMs = effectiveMinutes * 60_000L
-
-        // Extend any pause already covering the same scope rather than replacing it, so asking again
-        // never shortens what is running -- the same rule the global pause always followed.
+        val withinBudget = status.grantableMinutes(minutes)
+        val effectiveMinutes = (if (emergency) minutes else withinBudget)
+            ?: return PauseResult.Denied(status)
+        val overBudget = withinBudget == null || withinBudget < minutes
+        save(pauses.extended(scope, effectiveMinutes * 60_000L, nowMs))
         val until = when (scope) {
-            is PauseScope.Everything -> {
-                // Anchor the squircle's total only when starting from rest; extending a running
-                // pause keeps the original grant, so the border measures against the whole span.
-                val wasRunning = pausedUntilMs > nowMs
-                val end = maxOf(pausedUntilMs, nowMs) + addMs
-                settings.setPausedUntil(end)
-                pausedUntilMs = end
-                if (!wasRunning) {
-                    settings.setPausedSince(nowMs)
-                    pausedSinceMs = nowMs
-                }
-                end
-            }
-            is PauseScope.Scoped -> {
-                // Prune deadlines already elapsed while writing, so the map cannot grow without
-                // bound and the tile's count stays honest. A past entry was ignored anyway.
-                val next = pausedTargets.filterValues { it > nowMs }.toMutableMap()
-                val nextSince = pausedTargetsSince.filterKeys { next.containsKey(it) }.toMutableMap()
-                var end = nowMs
-                for (id in scope.targets) {
-                    val wasRunning = (next[id] ?: 0L) > nowMs
-                    val e = maxOf(next[id] ?: 0L, nowMs) + addMs
-                    next[id] = e
-                    if (!wasRunning) nextSince[id] = nowMs
-                    end = maxOf(end, e)
-                }
-                settings.setPausedTargets(next)
-                settings.setPausedTargetsSince(nextSince)
-                pausedTargets = next
-                pausedTargetsSince = nextSince
-                end
-            }
+            PauseScope.Everything -> pauses.untilMs
+            is PauseScope.Scoped -> scope.targets.maxOfOrNull { pauses.targets[it] ?: 0L } ?: nowMs
         }
 
         if (emergency) {
@@ -223,20 +148,17 @@ class PauseController(
             overBudget = overBudget,
             tsMs = nowMs,
         )
-        return PauseResult.Started(untilMs = until, grantedMinutes = effectiveMinutes, overBudget = overBudget)
+        PauseResult.Started(untilMs = until, grantedMinutes = effectiveMinutes, overBudget = overBudget)
     }
 
     /** Ends the current pause immediately. Strengthening, so it always applies at once. */
-    suspend fun endPauseNow(nowMs: Long = clock()) {
-        if (pausedUntilMs <= nowMs) return
-        val remainingMin = ((pausedUntilMs - nowMs) / 60_000L).toInt()
-        settings.setPausedUntil(0L)
-        pausedUntilMs = 0L
-        settings.setPausedSince(0L)
-        pausedSinceMs = 0L
+    suspend fun endPauseNow(nowMs: Long = clock()): Unit = writing.withLock {
+        val remainingMs = pauses.untilMs - nowMs
+        if (remainingMs <= 0) return
+        save(pauses.copy(untilMs = 0L, sinceMs = 0L))
         audit.record(
             AuditType.PAUSE_ENDED_EARLY,
-            detail = "Ended pause early with $remainingMin min left",
+            detail = "Ended pause early with ${remainingMs / 60_000L} min left",
         )
     }
 
@@ -244,21 +166,22 @@ class PauseController(
      * Ends the scoped pause on [targetIds] immediately, leaving the global pause and other targets
      * untouched. Strengthening, so it applies at once. A no-op for targets not currently paused.
      */
-    suspend fun endTargetPauses(targetIds: Collection<String>, nowMs: Long = clock()) {
-        val next = pausedTargets.filterValues { it > nowMs }.toMutableMap()
-        val removed = targetIds.filter { next.remove(it) != null }
-        if (removed.isEmpty() && next.size == pausedTargets.size) return
-        val nextSince = pausedTargetsSince.filterKeys { next.containsKey(it) }
-        settings.setPausedTargets(next)
-        settings.setPausedTargetsSince(nextSince)
-        pausedTargets = next
-        pausedTargetsSince = nextSince
-        if (removed.isNotEmpty()) {
+    suspend fun endTargetPauses(targetIds: Collection<String>, nowMs: Long = clock()): Unit = writing.withLock {
+        val ended = pauses.activeTargets(nowMs).keys.intersect(targetIds.toSet())
+        val next = pauses.without(targetIds, nowMs)
+        if (next == pauses) return
+        save(next)
+        if (ended.isNotEmpty()) {
             audit.record(
                 AuditType.PAUSE_ENDED_EARLY,
-                detail = "Ended scoped pause early: ${removed.joinToString(", ")}",
+                detail = "Ended scoped pause early: ${ended.joinToString(", ")}",
             )
         }
+    }
+
+    private suspend fun save(next: PauseState) {
+        settings.savePauses(next)
+        pauses = next
     }
 }
 
@@ -268,10 +191,10 @@ class PauseController(
  * "this group" -- so pausing a game never unblocks a social app.
  */
 sealed interface PauseScope {
-    /** For the audit log: the human-readable scope, e.g. "everything", "Example Game", "group Brainrot". */
+    /** For the audit log: the human-readable scope, e.g. "everything", "Chess", "group Brainrot". */
     val label: String
 
-    /** Filed on the audit event when the scope is a single target, so history can point at it; null otherwise. */
+    /** Filed on the audit event so history can point at what was paused. Null for everything. */
     val auditTargetId: String?
 
     data object Everything : PauseScope {
@@ -279,8 +202,13 @@ sealed interface PauseScope {
         override val auditTargetId: String? = null
     }
 
-    data class Scoped(val targets: List<String>, override val label: String) : PauseScope {
-        override val auditTargetId: String? = targets.singleOrNull()
+    data class Scoped(
+        val targets: List<String>,
+        override val label: String,
+        /** The group [targets] are the members of, when that is what was asked for. */
+        val groupId: String? = null,
+    ) : PauseScope {
+        override val auditTargetId: String? = groupId ?: targets.singleOrNull()
     }
 }
 

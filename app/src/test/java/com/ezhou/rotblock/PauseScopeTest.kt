@@ -1,9 +1,9 @@
 package com.ezhou.rotblock
 
-import com.ezhou.rotblock.data.RotblockSettings
 import com.ezhou.rotblock.data.decodePausedTargets
 import com.ezhou.rotblock.data.encodePausedTargets
 import com.ezhou.rotblock.pause.PauseScope
+import com.ezhou.rotblock.pause.PauseState
 import com.ezhou.rotblock.policy.Decision
 import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.policy.PolicyEngine
@@ -51,13 +51,15 @@ class PausedTargetsCodecTest {
 class ScopedPauseFoldTest {
 
     private fun settings(global: Long = 0L, targets: Map<String, Long> = emptyMap()) =
-        RotblockSettings(pausedUntilMs = global, pausedTargets = targets)
+        PauseState(untilMs = global, targets = targets)
+
+    private fun PauseState.isPaused(targetId: String) = NOW < untilFor(targetId)
 
     @Test
     fun `a scoped pause relaxes only its own target`() {
         val s = settings(targets = mapOf(GAME to NOW + 60_000L))
-        assertTrue(s.isTargetPaused(GAME, NOW))
-        assertFalse("pausing the game must not unblock instagram", s.isTargetPaused(INSTAGRAM, NOW))
+        assertTrue(s.isPaused(GAME))
+        assertFalse("pausing the game must not unblock instagram", s.isPaused(INSTAGRAM))
     }
 
     @Test
@@ -65,38 +67,38 @@ class ScopedPauseFoldTest {
         // "This group" writes a deadline per member. A non-member sharing no group stays blocked.
         val members = listOf(GAME, INSTAGRAM)
         val s = settings(targets = members.associateWith { NOW + 60_000L })
-        assertTrue(members.all { s.isTargetPaused(it, NOW) })
-        assertFalse(s.isTargetPaused("web:reddit.com", NOW))
+        assertTrue(members.all { s.isPaused(it) })
+        assertFalse(s.isPaused("web:reddit.com"))
     }
 
     @Test
     fun `the global pause covers a target with no scoped entry`() {
         val s = settings(global = NOW + 60_000L)
-        assertTrue(s.isTargetPaused(INSTAGRAM, NOW))
-        assertEquals(NOW + 60_000L, s.pausedUntilFor(INSTAGRAM))
+        assertTrue(s.isPaused(INSTAGRAM))
+        assertEquals(NOW + 60_000L, s.untilFor(INSTAGRAM))
     }
 
     @Test
-    fun `pausedUntilFor takes the later of global and scoped`() {
+    fun `untilFor takes the later of global and scoped`() {
         val s = settings(global = NOW + 10_000L, targets = mapOf(GAME to NOW + 60_000L))
-        assertEquals(NOW + 60_000L, s.pausedUntilFor(GAME))
-        assertEquals(NOW + 10_000L, s.pausedUntilFor(INSTAGRAM))
+        assertEquals(NOW + 60_000L, s.untilFor(GAME))
+        assertEquals(NOW + 10_000L, s.untilFor(INSTAGRAM))
     }
 
     @Test
     fun `an elapsed scoped deadline re-enforces on its own`() {
         val s = settings(targets = mapOf(GAME to NOW - 1L))
-        assertFalse(s.isTargetPaused(GAME, NOW))
-        assertTrue("an expired entry is ignored, not surfaced", s.activeScopedPauses(NOW).isEmpty())
+        assertFalse(s.isPaused(GAME))
+        assertTrue("an expired entry is ignored, not surfaced", s.activeTargets(NOW).isEmpty())
     }
 
     @Test
-    fun `activeScopedPauses excludes expired and excludes the global pause`() {
+    fun `activeTargets excludes expired and excludes the global pause`() {
         val s = settings(
             global = NOW + 5_000L,
             targets = mapOf(GAME to NOW + 60_000L, INSTAGRAM to NOW - 1L),
         )
-        assertEquals(mapOf(GAME to NOW + 60_000L), s.activeScopedPauses(NOW))
+        assertEquals(mapOf(GAME to NOW + 60_000L), s.activeTargets(NOW))
     }
 
     // The scoped deadline reaches the engine as the effective pause for that target: the engine
@@ -110,14 +112,14 @@ class ScopedPauseFoldTest {
     @Test
     fun `engine allows a hard block for a target whose scoped pause is live`() {
         val s = settings(targets = mapOf(GAME to NOW + 60_000L))
-        val decision = PolicyEngine.evaluate(hardBlock, emptyList(), s.pausedUntilFor(GAME), null, NOW)
+        val decision = PolicyEngine.evaluate(hardBlock, emptyList(), s.untilFor(GAME), null, NOW)
         assertTrue(decision is Decision.Allow)
     }
 
     @Test
     fun `engine still blocks a hard block with no pause covering it`() {
         val s = settings(targets = mapOf(GAME to NOW + 60_000L))
-        val decision = PolicyEngine.evaluate(hardBlock, emptyList(), s.pausedUntilFor(INSTAGRAM), null, NOW)
+        val decision = PolicyEngine.evaluate(hardBlock, emptyList(), s.untilFor(INSTAGRAM), null, NOW)
         assertTrue(decision is Decision.Blocked)
     }
 }
@@ -131,9 +133,11 @@ class PauseScopeTypeTest {
     }
 
     @Test
-    fun `a multi-target group scope files no single target`() {
-        val scope = PauseScope.Scoped(listOf(GAME, INSTAGRAM), "group Brainrot")
-        assertNull(scope.auditTargetId)
+    fun `a group scope files the group, however many members it has`() {
+        listOf(listOf(GAME, INSTAGRAM), listOf(GAME)).forEach { members ->
+            val scope = PauseScope.Scoped(members, "group Brainrot", groupId = "group:brainrot")
+            assertEquals("group:brainrot", scope.auditTargetId)
+        }
     }
 
     @Test

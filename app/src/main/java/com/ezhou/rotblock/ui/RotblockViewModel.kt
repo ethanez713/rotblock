@@ -263,7 +263,7 @@ class RotblockViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }.distinct()
             submit(
-                existing,
+                id,
                 Policy(
                     id = id,
                     kind = kind,
@@ -286,11 +286,14 @@ class RotblockViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deletePolicy(policy: Policy) {
-        viewModelScope.launch { submit(policy, null) }
+        viewModelScope.launch { submit(policy.id, null) }
     }
 
     fun setPolicyEnabled(policy: Policy, enabled: Boolean) {
-        viewModelScope.launch { submit(policy, policy.copy(enabled = enabled)) }
+        viewModelScope.launch {
+            val stored = db.policyDao().get(policy.id) ?: return@launch
+            submit(stored.id, stored.copy(enabled = enabled))
+        }
     }
 
     fun cancelPending(change: PendingChange) {
@@ -300,10 +303,10 @@ class RotblockViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun submit(old: Policy?, new: Policy?) {
+    private suspend fun submit(targetId: String, new: Policy?) {
         // The outcome needs no return channel: an instant apply shows up in the policy list, and
         // a queued weakening shows up as its own countdown card on the Blocks screen.
-        queue.submit(old, new)
+        queue.submit(targetId, new)
         refresh()
     }
 

@@ -36,14 +36,28 @@ class RuleEffectTest {
             event(AuditType.BLOCK_SHOWN, "app:twitter"),
             event(AuditType.PAUSE_STARTED, "app:reddit"),
             event(AuditType.PAUSE_STARTED, "app:twitter"),
-            event(AuditType.WEAKENING_APPLIED, "app:reddit"),
-            event(AuditType.POLICY_STRENGTHENED, "app:reddit"),
-            event(AuditType.WEAKENING_APPLIED, "app:twitter"),
         )
         val effect = effectOf(policy(), sessions = emptyList(), events = events, nowMs = NOW)
         assertEquals(2, effect.blocksShown)
         assertEquals(1, effect.pausesPastIt)
-        assertEquals(2, effect.weakenings)
+    }
+
+    @Test
+    fun `a group's pauses are its own and its members'`() {
+        val group = policy(id = "group:feeds").copy(
+            kind = TargetKind.GROUP,
+            members = listOf("app:reddit", "app:twitter"),
+        )
+        val events = listOf(
+            event(AuditType.PAUSE_STARTED, "group:feeds"),
+            event(AuditType.PAUSE_STARTED, "app:twitter"),
+            event(AuditType.PAUSE_STARTED, "app:chess"),
+            event(AuditType.BLOCK_SHOWN, "group:feeds"),
+            event(AuditType.BLOCK_SHOWN, "app:reddit"),
+        )
+        val effect = effectOf(group, sessions = emptyList(), events = events, nowMs = NOW)
+        assertEquals(2, effect.pausesPastIt)
+        assertEquals("a member's own rule blocking is not this one", 1, effect.blocksShown)
     }
 
     @Test

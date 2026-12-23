@@ -5,6 +5,8 @@ import com.ezhou.rotblock.audit.AuditType
 import com.ezhou.rotblock.policy.ChangeDirection
 import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.policy.PolicyChange
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * The gate every policy edit goes through.
@@ -20,7 +22,7 @@ import com.ezhou.rotblock.policy.PolicyChange
 class PendingChangeQueue(
     private val policyDao: PolicyDao,
     private val pendingDao: PendingChangeDao,
-    private val settings: SettingsRepository,
+    private val settings: RelaxationSettings,
     private val audit: AuditLog,
 ) {
 
@@ -31,13 +33,25 @@ class PendingChangeQueue(
     }
 
     /**
-     * Submits an edit. [new] being null means "delete this policy".
+     * Called from the service and the UI at once. An edit landing between [applyDue] reading a due
+     * change and applying it would otherwise be undone by the change it had just superseded.
+     */
+    private val editing = Mutex()
+
+    /**
+     * Submits an edit of the policy on [targetId]. [new] being null means "delete it".
+     *
+     * Judged against the policy as stored, not as the screen last saw it.
      *
      * Any queued change for the same target is dropped first: the newest intent wins, and a
      * strengthening edit should not leave an older weakening one waiting to undo it.
      */
-    suspend fun submit(old: Policy?, new: Policy?, nowMs: Long = System.currentTimeMillis()): Outcome {
-        val targetId = old?.id ?: new?.id ?: return Outcome.AppliedNow
+    suspend fun submit(
+        targetId: String,
+        new: Policy?,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Outcome = editing.withLock {
+        val old = policyDao.get(targetId)
         val direction = PolicyChange.classify(old, new)
         val description = PolicyChange.describe(old, new)
 
@@ -45,11 +59,15 @@ class PendingChangeQueue(
 
         if (direction != ChangeDirection.WEAKENING) {
             applyNow(old, new, nowMs)
-            audit.record(
-                if (old == null) AuditType.POLICY_CREATED else AuditType.POLICY_STRENGTHENED,
-                targetId = targetId,
-                detail = description,
-            )
+            // A rename is neither, and logging it as one would make the log claim a change to the
+            // rules that did not happen.
+            if (direction == ChangeDirection.STRENGTHENING) {
+                audit.record(
+                    if (old == null) AuditType.POLICY_CREATED else AuditType.POLICY_STRENGTHENED,
+                    targetId = targetId,
+                    detail = description,
+                )
+            }
             return Outcome.AppliedNow
         }
 
@@ -58,6 +76,11 @@ class PendingChangeQueue(
             applyNow(old, new, nowMs)
             audit.record(AuditType.WEAKENING_APPLIED, targetId = targetId, detail = description)
             return Outcome.AppliedNow
+        }
+
+        // The queue holds only what is being loosened. A name loosens nothing, and is not in there.
+        if (old != null && new != null && new.label != old.label) {
+            policyDao.upsert(old.copy(label = new.label, updatedAtMs = nowMs))
         }
 
         val applyAtMs = nowMs + delayMinutes * 60_000L
@@ -73,11 +96,11 @@ class PendingChangeQueue(
             detail = "$description — takes effect in $delayMinutes min",
             durationSeconds = delayMinutes * 60,
         )
-        return Outcome.Queued(applyAtMs, description)
+        Outcome.Queued(applyAtMs, description)
     }
 
     /** Applies every queued change whose time has come. Safe to call as often as you like. */
-    suspend fun applyDue(nowMs: Long = System.currentTimeMillis()) {
+    suspend fun applyDue(nowMs: Long = System.currentTimeMillis()): Unit = editing.withLock {
         for (change in pendingDao.due(nowMs)) {
             val current = policyDao.get(change.targetId)
             if (change.isDeletion) {
@@ -95,7 +118,7 @@ class PendingChangeQueue(
     }
 
     /** Cancelling a queued weakening keeps the stricter rule, so it takes effect immediately. */
-    suspend fun cancel(change: PendingChange) {
+    suspend fun cancel(change: PendingChange): Unit = editing.withLock {
         pendingDao.delete(change.id)
         audit.record(
             AuditType.WEAKENING_CANCELLED,

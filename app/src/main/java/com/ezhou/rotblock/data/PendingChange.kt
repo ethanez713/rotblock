@@ -93,9 +93,6 @@ interface PendingChangeDao {
     @Query("SELECT * FROM pending_changes WHERE applyAtMs <= :nowMs ORDER BY applyAtMs")
     suspend fun due(nowMs: Long): List<PendingChange>
 
-    @Query("SELECT * FROM pending_changes WHERE targetId = :targetId")
-    suspend fun forTarget(targetId: String): List<PendingChange>
-
     @Insert
     suspend fun insert(change: PendingChange): Long
 

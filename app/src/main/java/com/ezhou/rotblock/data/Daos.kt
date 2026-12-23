@@ -81,15 +81,16 @@ interface AuditDao {
     suspend fun insert(event: AuditEvent): Long
 
     /** A single read of the newest [limit] events, for a diagnostic capture. */
-    @Query("SELECT * FROM audit_events ORDER BY tsMs DESC LIMIT :limit")
+    @Query("SELECT * FROM audit_events ORDER BY tsMs DESC, id DESC LIMIT :limit")
     suspend fun recent(limit: Int): List<AuditEvent>
 
     /**
      * One page of the log, newest first. The Insights card holds [limit] rows and asks again
      * for the next page, so the screen never keeps the whole log in memory. A new event
-     * re-emits the page that contains it.
+     * re-emits the page that contains it. An emergency skip and the pause it unlocks share a
+     * timestamp, so without the id a page boundary could repeat one and drop the other.
      */
-    @Query("SELECT * FROM audit_events ORDER BY tsMs DESC LIMIT :limit OFFSET :offset")
+    @Query("SELECT * FROM audit_events ORDER BY tsMs DESC, id DESC LIMIT :limit OFFSET :offset")
     fun observePage(limit: Int, offset: Int): Flow<List<AuditEvent>>
 
     @Query("SELECT COUNT(*) FROM audit_events")

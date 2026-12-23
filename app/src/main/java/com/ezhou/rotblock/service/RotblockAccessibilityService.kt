@@ -503,8 +503,8 @@ class RotblockAccessibilityService : AccessibilityService() {
                         websiteMatchers = websiteMatchers,
                         dayStartHour = settingsMirror.dayStartHour,
                         openTargetId = ledger.openTargetId,
-                        pausedUntilMs = pause.pausedUntilMs,
-                        pausedTargets = pause.pausedTargets,
+                        pausedUntilMs = pause.pauses.untilMs,
+                        pausedTargets = pause.pauses.targets,
                     )
                 },
                 accounting = accounting,

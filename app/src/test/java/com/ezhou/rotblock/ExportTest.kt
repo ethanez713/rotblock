@@ -70,7 +70,6 @@ class ExportTest {
         override fun pendingChangeDao() = object : PendingChangeDao {
             override fun observeAll(): Flow<List<PendingChange>> = error("unused in export")
             override suspend fun due(nowMs: Long) = error("unused in export")
-            override suspend fun forTarget(targetId: String) = error("unused in export")
             override suspend fun insert(change: PendingChange) = error("unused in export")
             override suspend fun delete(id: Long) = error("unused in export")
             override suspend fun deleteForTarget(targetId: String) = error("unused in export")

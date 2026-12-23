@@ -2,14 +2,17 @@ package com.ezhou.rotblock.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.ezhou.rotblock.pause.PauseState
 import com.ezhou.rotblock.policy.PolicySort
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -33,7 +36,7 @@ data class RotblockSettings(
      * Per-target pause deadlines: `targetId -> epoch ms it ends`. The narrow scopes live here, so
      * pausing a game never unblocks Instagram. "This app" writes one entry; "this group" writes one
      * per member target; "everything" is [pausedUntilMs] instead. A target is relaxed when the
-     * later of its entry and the global deadline is still in the future -- see [pausedUntilFor].
+     * later of its entry and the global deadline is still in the future -- see [PauseState.untilFor].
      *
      * Same fail-closed invariant as every relaxation here: each value is a deadline compared to the
      * clock, so a crash, force-stop or reboot resumes blocking on its own. An entry in the past is
@@ -147,20 +150,14 @@ data class RotblockSettings(
      */
     val workoutAllowedPackages: Set<String> = emptySet(),
 ) {
-    /** True when the *whole phone* is paused. Narrow scopes do not make this true -- see [isTargetPaused]. */
+    val pauses: PauseState
+        get() = PauseState(pausedUntilMs, pausedTargets, pausedSinceMs, pausedTargetsSince)
+
+    /** True when the *whole phone* is paused. Narrow scopes do not make this true. */
     fun isPaused(nowMs: Long): Boolean = nowMs < pausedUntilMs
 
-    /**
-     * When blocking is relaxed for [targetId]: the later of the global pause and this target's own
-     * deadline, or 0 if neither applies. This is the one number enforcement folds -- a global pause
-     * covers every target, a scoped one covers just its own.
-     */
-    fun pausedUntilFor(targetId: String): Long = maxOf(pausedUntilMs, pausedTargets[targetId] ?: 0L)
-
-    fun isTargetPaused(targetId: String, nowMs: Long): Boolean = nowMs < pausedUntilFor(targetId)
-
-    /** The scoped pauses still in the future, global excluded. What the tile counts. */
-    fun activeScopedPauses(nowMs: Long): Map<String, Long> = pausedTargets.filterValues { it > nowMs }
+    /** What the tile counts. */
+    fun activeScopedPauses(nowMs: Long): Map<String, Long> = pauses.activeTargets(nowMs)
 }
 
 private const val PAUSED_TARGET_ENTRY = "\n"
@@ -188,9 +185,20 @@ fun decodePausedTargets(text: String?): Map<String, Long> {
     return out
 }
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "rotblock")
+/** The part of settings that decides when a relaxation ends, apart from the DataStore holding it. */
+interface RelaxationSettings {
+    suspend fun current(): RotblockSettings
+    suspend fun savePauses(pauses: PauseState)
+}
 
-class SettingsRepository(context: Context) {
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "rotblock",
+    // The defaults are the strict end: no pause, and the usual wait. Without this an unreadable
+    // file throws on every read, for good.
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
+
+class SettingsRepository(context: Context) : RelaxationSettings {
     private val store = context.applicationContext.dataStore
 
     private object Keys {
@@ -254,24 +262,15 @@ class SettingsRepository(context: Context) {
         )
     }
 
-    suspend fun current(): RotblockSettings = settings.first()
+    override suspend fun current(): RotblockSettings = settings.first()
 
-    suspend fun setPausedUntil(untilMs: Long) {
-        store.edit { it[Keys.pausedUntil] = untilMs }
-    }
-
-    /** Replaces the whole scoped-pause map. Callers prune expired entries before writing. */
-    suspend fun setPausedTargets(map: Map<String, Long>) {
-        store.edit { it[Keys.pausedTargets] = encodePausedTargets(map) }
-    }
-
-    suspend fun setPausedSince(sinceMs: Long) {
-        store.edit { it[Keys.pausedSince] = sinceMs }
-    }
-
-    /** Replaces the whole scoped-pause anchor map, kept in step with [setPausedTargets]. */
-    suspend fun setPausedTargetsSince(map: Map<String, Long>) {
-        store.edit { it[Keys.pausedTargetsSince] = encodePausedTargets(map) }
+    override suspend fun savePauses(pauses: PauseState) {
+        store.edit {
+            it[Keys.pausedUntil] = pauses.untilMs
+            it[Keys.pausedTargets] = encodePausedTargets(pauses.targets)
+            it[Keys.pausedSince] = pauses.sinceMs
+            it[Keys.pausedTargetsSince] = encodePausedTargets(pauses.targetsSince)
+        }
     }
 
     suspend fun setCooldownSeconds(seconds: Int) {
