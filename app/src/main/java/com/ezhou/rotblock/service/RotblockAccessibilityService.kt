@@ -336,9 +336,7 @@ class RotblockAccessibilityService : AccessibilityService() {
                     // The no-target path a lapsing workout cap arrives on: nothing else calls
                     // evaluateAndEnforce to log the transition or repaint the display.
                     workout.noteWorkoutTransition(now)
-                    refreshGrayscale(now, ruleWantsGrayscale = false)
-                    workout.refreshWorkoutReminder(now)
-                    armForWorkoutOnly(now)
+                    refreshWithNoTarget(now)
                 } else {
                     evaluateAndEnforce(target, now)
                 }
@@ -457,7 +455,6 @@ class RotblockAccessibilityService : AccessibilityService() {
             val hooks = object : WorkoutHooks {
                 override fun blockOverlayShowing() = enforcementUi.overlayShowing()
                 override fun reEvaluate() = reEvaluateCurrent()
-                override fun screenOn() = isScreenOn()
                 override fun launchIntent(packageName: String) =
                     packageManager.getLaunchIntentForPackage(packageName)
                 override fun soonest(a: Long?, b: Long?) = soonestMs(a, b)
@@ -836,9 +833,7 @@ class RotblockAccessibilityService : AccessibilityService() {
             ledger.closeSession(nowMs)
             enforcementUi.hideOverlay()
             enforcementUi.hideCountdown()
-            refreshGrayscale(nowMs, ruleWantsGrayscale = false)
-            workout.refreshWorkoutReminder(nowMs)
-            armForWorkoutOnly(nowMs)
+            refreshWithNoTarget(nowMs)
             persistVisit()
             reportStatus()
             return
@@ -952,6 +947,8 @@ class RotblockAccessibilityService : AccessibilityService() {
         // Cheap, and this runs on unlock and on every settings change, which is the widest net we
         // have for noticing a pause that lapsed while nothing was watching.
         pause.noteExpiryIfNeeded(now)
+        // Unlocking comes back through here, so nothing is lost by waiting for it.
+        if (!isScreenOn()) return
         val pkg = currentPackage
         if (pkg == null) {
             // The seed at connect is allowed to fail and regularly does: enabling the service or
@@ -1182,6 +1179,14 @@ class RotblockAccessibilityService : AccessibilityService() {
      * the one readout that may not be stale about it.
      */
     private fun evaluateAndEnforce(targetId: String, nowMs: Long) {
+        // Locking the phone does not clear the target, and plenty still arrives after it: one of
+        // our own screens stopping, an escape check, a read that was in flight. Any of them would
+        // open a session and charge the target for a dark screen until the next unlock.
+        if (!isScreenOn()) {
+            ledger.closeSession(nowMs)
+            stopTicking()
+            return
+        }
         // Before the work, not after: the onset event's whole value is the trail as it stood
         // *before* the storm started overwriting it, and evaluateAndEnforceInner writes to that
         // trail itself.
@@ -1390,15 +1395,21 @@ class RotblockAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Keeps the clock running for workout mode when there is no target to run it for.
+     * What is still owed when nothing in front is covered, which is a live workout and nothing else.
      *
-     * A workout greys the whole phone and, now, may owe a reminder -- both change what is on
-     * screen even when nothing is being enforced and no session is open, and neither fires an
-     * event of its own. Armed for the soonest of the cap or a pending reminder, and nothing
-     * sooner: with no target there is no ledger to flush and no interstitial to notice, which is
-     * the same reasoning [MAX_IDLE_TICK_MS] already carries on [Decision.Allow].
+     * A workout greys the whole phone and may owe a reminder -- both change what is on screen even
+     * when nothing is being enforced and no session is open, and neither fires an event of its own.
+     * Armed for the soonest of the cap or a pending reminder, and nothing sooner: with no target
+     * there is no ledger to flush and no interstitial to notice, which is the same reasoning
+     * [MAX_IDLE_TICK_MS] already carries on [Decision.Allow].
      */
-    private fun armForWorkoutOnly(nowMs: Long) {
+    private fun refreshWithNoTarget(nowMs: Long) {
+        if (!isScreenOn()) {
+            stopTicking()
+            return
+        }
+        refreshGrayscale(nowMs, ruleWantsGrayscale = false)
+        workout.refreshWorkoutReminder(nowMs)
         val until = workout.workoutDeadlineMs(nowMs)
         if (until == null) stopTicking() else startTicking(until - nowMs, maxIntervalMs = MAX_IDLE_TICK_MS)
     }
@@ -1425,12 +1436,6 @@ class RotblockAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Asked rather than remembered. A tracked boolean would need a correct value at connect time,
-     * which is exactly when this service knows least, and it is read once per workout transition --
-     * far too rarely to be worth a field that could go stale. Assumes on when it cannot tell: that
-     * is the pre-existing behaviour, and the alternative risks leaving the display grey.
-     */
-    /**
      * Whether a lock screen still has to be got past.
      *
      * Assumes locked when it cannot tell, which is the safe direction here: the cost of a wrong
@@ -1443,6 +1448,11 @@ class RotblockAccessibilityService : AccessibilityService() {
                 .isKeyguardLocked
         }.getOrDefault(true)
 
+    /**
+     * Asked rather than remembered: a tracked boolean would need a correct value at connect time,
+     * which is exactly when this service knows least. Assumes on when it cannot tell, because a
+     * wrong "off" would stop enforcing.
+     */
     private fun isScreenOn(): Boolean =
         runCatching { (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive }
             .getOrDefault(true)

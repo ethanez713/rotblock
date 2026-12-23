@@ -80,7 +80,6 @@ interface BlockScreenFacts {
 interface WorkoutHooks {
     fun blockOverlayShowing(): Boolean
     fun reEvaluate()
-    fun screenOn(): Boolean
     fun launchIntent(packageName: String): Intent?
     fun soonest(a: Long?, b: Long?): Long?
 }

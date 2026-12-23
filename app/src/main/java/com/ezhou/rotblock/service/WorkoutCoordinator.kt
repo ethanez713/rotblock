@@ -30,7 +30,6 @@ class WorkoutCoordinator(
     private fun currentPackage() = belief.currentPackage
     private fun blockOverlayShowing() = hooks.blockOverlayShowing()
     private fun reEvaluate() = hooks.reEvaluate()
-    private fun screenOn() = hooks.screenOn()
     private fun launchIntent(packageName: String) = hooks.launchIntent(packageName)
     private fun startActivity(intent: Intent) = actions.startActivity(intent)
     private fun soonestMs(a: Long?, b: Long?) = hooks.soonest(a, b)
@@ -146,18 +145,9 @@ class WorkoutCoordinator(
     fun onWorkoutModeChanged() {
         val nowMs = System.currentTimeMillis()
         noteWorkoutTransition(nowMs)
-        // Screen-off is the one state this must not re-evaluate from. A workout ends when you rack
-        // the last set, which is routinely with the phone locked in a pocket -- and screen-off does
-        // not clear [currentTargetId], so re-evaluating would find the app you locked the phone
-        // inside, decide it is allowed again now the workout is over, and open a ledger session for
-        // it. That charges quota for a phone nobody is looking at, and over-charging is the one
-        // direction the ledger may not err in. It would arm the ticker too, which is exactly the
-        // pending-tick-with-the-screen-off that [MAX_IDLE_TICK_MS] argues cannot happen.
-        //
-        // Nothing is lost by waiting: ACTION_USER_PRESENT re-evaluates on the way back in, which is
-        // where the greyscale skipped here gets put right. The transition above is still recorded,
-        // because when the workout ended is a fact about the past and does not depend on the screen.
-        if (screenOn()) reEvaluate()
+        // Does nothing with the screen off, where a workout routinely ends. The transition above is
+        // recorded regardless: when it ended is a fact about the past.
+        reEvaluate()
     }
 
     fun noteWorkoutTransition(nowMs: Long) {
