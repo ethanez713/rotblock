@@ -12,13 +12,27 @@ import java.util.TimeZone
 fun dayStartMs(nowMs: Long, dayStartHour: Int, tz: TimeZone = TimeZone.getDefault()): Long {
     val cal = Calendar.getInstance(tz).apply {
         timeInMillis = nowMs
-        set(Calendar.HOUR_OF_DAY, dayStartHour)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
+        setToDayStart(dayStartHour)
     }
-    if (cal.timeInMillis > nowMs) cal.add(Calendar.DAY_OF_YEAR, -1)
+    if (cal.timeInMillis > nowMs) cal.stepToPreviousDayStart(dayStartHour)
     return cal.timeInMillis
+}
+
+private fun Calendar.setToDayStart(dayStartHour: Int) {
+    set(Calendar.HOUR_OF_DAY, dayStartHour)
+    set(Calendar.MINUTE, 0)
+    set(Calendar.SECOND, 0)
+    set(Calendar.MILLISECOND, 0)
+}
+
+/**
+ * The hour is set again after the step. When it falls in the hour a spring-forward skips, the
+ * calendar lands an hour late, and stepping on from there would carry that hour into every
+ * earlier day.
+ */
+internal fun Calendar.stepToPreviousDayStart(dayStartHour: Int) {
+    add(Calendar.DAY_OF_YEAR, -1)
+    setToDayStart(dayStartHour)
 }
 
 /** What the daily pause budget looks like right now. */

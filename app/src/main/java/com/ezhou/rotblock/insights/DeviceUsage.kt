@@ -36,6 +36,8 @@ enum class ForegroundEventType {
     DEVICE_SHUTDOWN,
 }
 
+internal const val HALF_DAY_MS = 12L * 60 * 60 * 1000
+
 private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
 
 /**
@@ -51,24 +53,24 @@ fun excludedPackages(homePackage: String?): Set<String> = buildSet {
 }
 
 /**
- * Folds usage events into per-day totals keyed `app:<package>`.
+ * How far before a range [readForegroundSessions] starts reading.
+ *
+ * An app already open when the range begins was resumed before it, and a query that starts at the
+ * boundary sees only its pause. Whatever falls before the range is clipped by [bucketByDay].
+ */
+private const val EVENT_LOOKBACK_MS = HALF_DAY_MS
+
+/**
+ * Folds usage events into visits keyed `app:<package>`.
  *
  * Foreground is exclusive: a resume of X closes whatever else was open at that timestamp, a pause
  * closes X, and screen-off, the keyguard and shutdown close everything. A resume with no matching
  * pause is closed at [endMs]. A pause with nothing open is dropped — under-count, never over-count.
- * A session that crosses a budget-day boundary is split, the same way [bucketByDay] splits one.
  *
  * [endMs] is the end of the range, exclusive. Events at or after it are ignored.
  */
-fun foldUsageEvents(
-    events: Iterable<ForegroundEvent>,
-    endMs: Long,
-    dayStarts: List<Long>,
-    excludedPackages: Set<String>,
-): List<DayBucket> = bucketByDay(foregroundSessions(events, endMs, excludedPackages), dayStarts, endMs)
-
 internal fun foregroundSessions(
-    events: Iterable<ForegroundEvent>,
+    events: Sequence<ForegroundEvent>,
     endMs: Long,
     excludedPackages: Set<String>,
 ): List<TargetSession> {
@@ -143,14 +145,8 @@ fun rollCompletedDays(
     val ledgerDays = bucketByDay(ledgerSessions, dayStarts, rangeEndMs)
     val rows = ArrayList<DailyUsage>()
     for (i in dayStarts.indices) {
-        val packages = HashMap<String, Long>()
-        for ((key, ms) in deviceDays[i].perTarget) {
-            if (!key.startsWith("app:") || ms <= 0L) continue
-            val pkg = key.removePrefix("app:")
-            if (pkg.isNotEmpty()) packages[pkg] = ms
-        }
         val merged = mergeUsageDay(
-            packages,
+            packageTotals(deviceDays[i]),
             ledgerDays[i].perTarget,
             browserPackages,
             feedPackageByTarget,
@@ -163,11 +159,43 @@ fun rollCompletedDays(
     return rows
 }
 
+private fun packageTotals(day: DayBucket): Map<String, Long> =
+    day.perTarget.filterKeys { it.startsWith("app:") }.mapKeys { it.key.removePrefix("app:") }
+
+/**
+ * Puts each rolled-up day into the bucket holding its middle.
+ *
+ * Rows carry the day start in force when they were rolled. Matching that exactly would lose the
+ * whole history the moment the reset hour or the time zone moved; the middle of a day is still in
+ * the right day after either moves by less than half of one.
+ */
+fun bucketStoredDays(rows: List<DailyUsage>, dayStarts: List<Long>): Map<Long, Map<String, Long>> =
+    rows.groupBy { it.dayStartMs }
+        .toSortedMap()
+        .mapNotNull { (rolledStart, day) ->
+            val bucket = dayStarts.lastOrNull { it <= rolledStart + HALF_DAY_MS } ?: return@mapNotNull null
+            bucket to day.associate { it.key to it.ms }
+        }
+        .toMap()
+
+/**
+ * A completed day is its rolled-up rows, and the ledger alone where there are none: usage access
+ * was not granted yet, or had been revoked. Showing that day empty would say the phone was idle.
+ */
+fun assembleBuckets(
+    dayStarts: List<Long>,
+    today: DayBucket,
+    stored: Map<Long, Map<String, Long>>,
+    ledger: Map<Long, Map<String, Long>>,
+): List<DayBucket> = dayStarts.map { start ->
+    if (start == today.dayStartMs) today else DayBucket(start, stored[start] ?: ledger[start].orEmpty())
+}
+
 /**
  * Per-day screen time for [dayStarts], in that order, plus whether usage access is granted.
  *
- * With the grant, completed days are the rolled-up rows and the day containing [nowMs] is folded
- * from usage events and the ledger since that day's start. A package's key is `app:<package>`; a
+ * With the grant, completed days are the rolled-up rows ([assembleBuckets]) and the day containing
+ * [nowMs] is folded from usage events and the ledger since that day's start. A package's key is `app:<package>`; a
  * rotblocked site or feed keeps its ledger id. Ledger `app:` rows are not included. Without the
  * grant, every day is the ledger alone — app, site and feed rows, with nothing subtracted.
  *
@@ -183,12 +211,12 @@ suspend fun loadScreenTime(
     nowMs: Long = System.currentTimeMillis(),
 ): ScreenTime = withContext(Dispatchers.IO) {
     val app = context.applicationContext
-    runCatching { DailyRollup.catchUp(app) }
+    DailyRollup.catchUp(app)
     runCatching { assemble(app, dayStarts, nowMs) }.getOrElse {
         ScreenTime(
             runCatching { ledgerBuckets(app, dayStarts, nowMs) }
                 .getOrDefault(dayStarts.map { DayBucket(it, emptyMap()) }),
-            usageAccessGranted = false,
+            usageAccessGranted = runCatching { hasUsageAccess(app) }.getOrDefault(false),
         )
     }
 }
@@ -211,8 +239,7 @@ internal fun defaultHomePackage(context: Context): String? = runCatching {
 }.getOrNull()
 
 /**
- * Blocking. One reused [UsageEvents.Event] — the class hands the same instance back on every
- * call, and copying its fields out before the next call is what keeps the event list from existing.
+ * Blocking.
  *
  * Null is not zero usage. An empty cursor is what a missing grant returns on some phones instead
  * of [SecurityException], and storing that as a blank day would advance the rollup past a day
@@ -229,21 +256,21 @@ internal fun readForegroundSessions(
     val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
         ?: return null
     val events = try {
-        manager.queryEvents(startMs, endMs)
+        manager.queryEvents(startMs - EVENT_LOOKBACK_MS, endMs)
     } catch (_: Exception) {
         return null
     } ?: return null
     if (!events.hasNextEvent()) return null
-    val fold = ForegroundFold(endMs, excludedPackages)
+    return foregroundSessions(events.foregroundEvents(), endMs, excludedPackages)
+}
+
+private fun UsageEvents.foregroundEvents(): Sequence<ForegroundEvent> = sequence {
     val event = UsageEvents.Event()
-    while (events.hasNextEvent()) {
-        events.getNextEvent(event)
+    while (hasNextEvent()) {
+        getNextEvent(event)
         val type = foregroundType(event.eventType) ?: continue
-        val pkg = event.packageName.orEmpty()
-        val ts = event.timeStamp
-        fold.add(pkg, type, ts)
+        yield(ForegroundEvent(event.packageName.orEmpty(), type, event.timeStamp))
     }
-    return fold.finish()
 }
 
 private fun foregroundType(eventType: Int): ForegroundEventType? = when (eventType) {
@@ -333,24 +360,17 @@ private suspend fun assemble(context: Context, dayStarts: List<Long>, nowMs: Lon
     if (dayStarts.isEmpty()) return ScreenTime(emptyList(), usageAccessGranted = true)
     val todayStart = dayStarts.filter { it <= nowMs }.maxOrNull()
         ?: return ScreenTime(dayStarts.map { DayBucket(it, emptyMap()) }, usageAccessGranted = true)
-    val completed = dayStarts.filter { it < todayStart }
-    val stored = HashMap<Long, Map<String, Long>>()
-    if (completed.isNotEmpty()) {
-        val grouped = HashMap<Long, HashMap<String, Long>>()
-        for (row in Rotblock.database(context).dailyUsageDao().forDays(completed)) {
-            grouped.getOrPut(row.dayStartMs) { HashMap() }[row.key] = row.ms
-        }
-        stored.putAll(grouped)
-    }
-    val today = liveToday(context, todayStart, nowMs)
-    val buckets = dayStarts.map { start ->
-        when {
-            start == todayStart -> today
-            start < todayStart -> DayBucket(start, stored[start].orEmpty())
-            else -> DayBucket(start, emptyMap())
-        }
-    }
-    return ScreenTime(buckets, usageAccessGranted = true)
+    val stored = Rotblock.database(context).dailyUsageDao()
+        .between(dayStarts.first() - HALF_DAY_MS, todayStart)
+    return ScreenTime(
+        assembleBuckets(
+            dayStarts,
+            today = liveToday(context, todayStart, nowMs),
+            stored = bucketStoredDays(stored, dayStarts),
+            ledger = ledgerByDay(context, dayStarts, nowMs),
+        ),
+        usageAccessGranted = true,
+    )
 }
 
 private suspend fun liveToday(context: Context, todayStart: Long, nowMs: Long): DayBucket {
@@ -361,16 +381,10 @@ private suspend fun liveToday(context: Context, todayStart: Long, nowMs: Long): 
         nowMs,
         excludedPackages(defaultHomePackage(context)),
     ) ?: return DayBucket(todayStart, ledger)
-    val deviceDay = bucketByDay(device, listOf(todayStart), nowMs).firstOrNull()?.perTarget.orEmpty()
-    val packages = HashMap<String, Long>()
-    for ((key, ms) in deviceDay) {
-        if (!key.startsWith("app:") || ms <= 0L) continue
-        val pkg = key.removePrefix("app:")
-        if (pkg.isNotEmpty()) packages[pkg] = ms
-    }
+    val deviceDay = bucketByDay(device, listOf(todayStart), nowMs).single()
     return DayBucket(
         todayStart,
-        mergeUsageDay(packages, ledger, BrowserRegistry.packages, feedPackagesByTarget()),
+        mergeUsageDay(packageTotals(deviceDay), ledger, BrowserRegistry.packages, feedPackagesByTarget()),
     )
 }
 

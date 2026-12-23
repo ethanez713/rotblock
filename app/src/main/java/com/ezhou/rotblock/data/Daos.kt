@@ -51,8 +51,8 @@ interface UsageDao {
 /** Rolled-up whole-phone days. Written by [com.ezhou.rotblock.insights.DailyRollup], never by hand. */
 @Dao
 interface DailyUsageDao {
-    @Query("SELECT * FROM daily_usage WHERE dayStartMs IN (:dayStarts)")
-    suspend fun forDays(dayStarts: List<Long>): List<DailyUsage>
+    @Query("SELECT * FROM daily_usage WHERE dayStartMs >= :fromMs AND dayStartMs < :toMs ORDER BY dayStartMs")
+    suspend fun between(fromMs: Long, toMs: Long): List<DailyUsage>
 
     @Query("DELETE FROM daily_usage WHERE dayStartMs IN (:dayStarts)")
     suspend fun deleteDays(dayStarts: List<Long>)

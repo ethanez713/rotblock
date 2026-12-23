@@ -48,8 +48,12 @@ object DailyRollup {
         markerMs == 0L || nowMs >= markerMs + ROLL_EARLIEST_GAP_MS
 
     /**
-     * Completed budget-days strictly after [markerMs], limited to the last [windowDays] before the
-     * day containing [nowMs].
+     * Completed budget-days after the one starting at [markerMs], limited to the last [windowDays]
+     * before the day containing [nowMs].
+     *
+     * Half a day of slack on the marker, because it was measured from the reset hour and time zone
+     * of its own moment. Move the reset from 4am to 5am and the marker's day starts an hour after
+     * the marker; that is the same day, and rolling it again would store it twice.
      *
      * Today is absent: it is folded live, and writing it would freeze a partial day. Ascending.
      */
@@ -64,7 +68,7 @@ object DailyRollup {
         val span = recentDayStarts(nowMs, dayStartHour, windowDays + 1, tz)
         if (span.size < 2) return emptyList()
         val today = span.last()
-        return span.filter { it < today && it > markerMs }
+        return span.filter { it < today && it > markerMs + HALF_DAY_MS }
     }
 
     /**

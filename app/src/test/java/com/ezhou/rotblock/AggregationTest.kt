@@ -43,6 +43,20 @@ class RecentDayStartsTest {
         assertEquals(listOf(at(24, 4), at(25, 4), at(26, 4)), starts)
     }
 
+    /** 2am does not exist in New York on 8 March 2026. */
+    @Test
+    fun `a reset hour skipped by spring-forward moves that day only`() {
+        val newYork = TimeZone.getTimeZone("America/New_York")
+        fun hourOf(ms: Long) = Calendar.getInstance(newYork).apply { timeInMillis = ms }.get(Calendar.HOUR_OF_DAY)
+        val now = Calendar.getInstance(newYork).apply {
+            clear()
+            set(2026, Calendar.MARCH, 10, 10, 0, 0)
+        }.timeInMillis
+
+        val starts = recentDayStarts(now, dayStartHour = 2, days = 5, tz = newYork)
+        assertEquals(listOf(2, 2, 3, 2, 2), starts.map(::hourOf))
+    }
+
     @Test
     fun `before the rollover hour the newest bucket is yesterday`() {
         val starts = recentDayStarts(at(26, 2), dayStartHour = 4, days = 2, tz = UTC)

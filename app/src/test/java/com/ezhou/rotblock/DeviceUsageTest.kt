@@ -6,7 +6,11 @@ import com.ezhou.rotblock.insights.ForegroundEvent
 import com.ezhou.rotblock.insights.ForegroundEventType
 import com.ezhou.rotblock.insights.TargetSession
 import com.ezhou.rotblock.insights.excludedPackages
-import com.ezhou.rotblock.insights.foldUsageEvents
+import com.ezhou.rotblock.insights.assembleBuckets
+import com.ezhou.rotblock.insights.bucketStoredDays
+import com.ezhou.rotblock.insights.bucketByDay
+import org.junit.Assert.assertTrue
+import com.ezhou.rotblock.insights.foregroundSessions
 import com.ezhou.rotblock.insights.mergeUsageDay
 import com.ezhou.rotblock.insights.rollCompletedDays
 import org.junit.Assert.assertEquals
@@ -38,6 +42,13 @@ private fun paused(pkg: String, ts: Long) =
     ForegroundEvent(pkg, ForegroundEventType.ACTIVITY_PAUSED, ts)
 
 private fun closed(type: ForegroundEventType, ts: Long) = ForegroundEvent("", type, ts)
+
+private fun foldUsageEvents(
+    events: List<ForegroundEvent>,
+    endMs: Long,
+    dayStarts: List<Long>,
+    excluded: Set<String>,
+) = bucketByDay(foregroundSessions(events.asSequence(), endMs, excluded), dayStarts, endMs)
 
 private fun oneDay(
     events: List<ForegroundEvent>,
@@ -351,5 +362,49 @@ class RollCompletedDaysTest {
             ),
             rows.toSet(),
         )
+    }
+}
+
+class AssembleBucketsTest {
+
+    private val game = "app:com.example.game"
+    private fun row(day: Int, hour: Int, ms: Long) = DailyUsage(at(day, hour), game, ms)
+
+    @Test
+    fun `history survives moving the reset hour either way`() {
+        val rolledAt4 = listOf(row(23, 4, 1), row(24, 4, 2))
+        for (hour in listOf(0, 3, 5, 9)) {
+            val dayStarts = (23..25).map { at(it, hour) }
+            assertEquals(
+                "reset at $hour",
+                mapOf(at(23, hour) to mapOf(game to 1L), at(24, hour) to mapOf(game to 2L)),
+                bucketStoredDays(rolledAt4, dayStarts),
+            )
+        }
+    }
+
+    @Test
+    fun `one day rolled under two reset hours is not counted twice`() {
+        val stored = bucketStoredDays(listOf(row(24, 4, 100), row(24, 5, 90)), listOf(at(24, 5), at(25, 5)))
+        assertEquals(mapOf(at(24, 5) to mapOf(game to 90L)), stored)
+    }
+
+    @Test
+    fun `a day older than the range is dropped`() {
+        assertTrue(bucketStoredDays(listOf(row(20, 4, 1)), listOf(at(24, 4), at(25, 4))).isEmpty())
+    }
+
+    @Test
+    fun `a day never rolled falls back to the ledger, and today is always the live fold`() {
+        val today = DayBucket(at(25, 4), mapOf(game to 3L))
+        val buckets = assembleBuckets(
+            dayStarts = (23..25).map { at(it, 4) },
+            today = today,
+            stored = mapOf(at(24, 4) to mapOf(game to 2L)),
+            ledger = (23..25).associate { at(it, 4) to mapOf("web:reddit.com" to 9L) },
+        )
+        assertEquals(mapOf("web:reddit.com" to 9L), buckets[0].perTarget)
+        assertEquals(mapOf(game to 2L), buckets[1].perTarget)
+        assertEquals(today, buckets[2])
     }
 }

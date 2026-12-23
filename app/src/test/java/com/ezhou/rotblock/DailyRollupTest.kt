@@ -44,6 +44,12 @@ class DaysToRollTest {
     }
 
     @Test
+    fun `moving the reset hour does not roll the marker's day a second time`() {
+        val days = DailyRollup.daysToRoll(at(26, 10), dayStartHour = 5, markerMs = at(24, 4), tz = UTC)
+        assertEquals(listOf(at(25, 5)), days)
+    }
+
+    @Test
     fun `a marker on the last completed day or on today rolls nothing`() {
         assertEquals(
             emptyList<Long>(),
@@ -108,5 +114,12 @@ class RollDueTest {
         assertFalse(DailyRollup.rollDue(at(26, 10), markerMs = at(25, 4)))
         assertFalse(DailyRollup.rollDue(at(27, 2), markerMs = at(25, 4)))
         assertTrue(DailyRollup.rollDue(at(27, 4), markerMs = at(25, 4)))
+    }
+
+    @Test
+    fun `the twenty-three hour day is due as soon as it completes`() {
+        assertTrue(
+            DailyRollup.rollDue(inNewYork(Calendar.MARCH, 9, 4), markerMs = inNewYork(Calendar.MARCH, 7, 4)),
+        )
     }
 }

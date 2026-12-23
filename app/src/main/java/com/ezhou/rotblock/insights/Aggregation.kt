@@ -1,6 +1,7 @@
 package com.ezhou.rotblock.insights
 
 import com.ezhou.rotblock.pause.dayStartMs
+import com.ezhou.rotblock.pause.stepToPreviousDayStart
 import com.ezhou.rotblock.policy.Policy
 import java.util.Calendar
 import java.util.TimeZone
@@ -31,7 +32,7 @@ fun recentDayStarts(
     val out = ArrayList<Long>(days)
     repeat(days) {
         out.add(cal.timeInMillis)
-        cal.add(Calendar.DAY_OF_YEAR, -1)
+        cal.stepToPreviousDayStart(dayStartHour)
     }
     return out.reversed()
 }
