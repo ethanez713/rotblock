@@ -39,8 +39,8 @@ class EscapeController(
     private val serviceGuard: ServiceGuard,
     private val belief: ForegroundBelief,
     private val actions: AccessibilityActions,
-    private val visits: VisitMemoryOps,
-    private val confidence: HeldConfidence,
+    private val visits: VisitMemory,
+    private val confidence: TargetConfidence,
     private val followUp: EscapeFollowUp,
 ) {
     private fun guard(where: String, block: () -> Unit) = serviceGuard.guard(where, block)

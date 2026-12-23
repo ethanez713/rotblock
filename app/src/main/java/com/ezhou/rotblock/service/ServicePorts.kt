@@ -33,16 +33,6 @@ interface ServiceDispatch {
     val scope: CoroutineScope
 }
 
-interface VisitMemoryOps {
-    fun remember(pkg: String, targetId: String)
-    fun forget(pkg: String)
-}
-
-interface HeldConfidence {
-    val confirmed: Boolean
-    fun clear()
-}
-
 interface CoverageIndex {
     val ignoredPackages: Set<String>
     val websiteMatchers: List<String>
@@ -81,7 +71,6 @@ interface WorkoutHooks {
     fun blockOverlayShowing(): Boolean
     fun reEvaluate()
     fun launchIntent(packageName: String): Intent?
-    fun soonest(a: Long?, b: Long?): Long?
 }
 
 interface CaptureAccounting {

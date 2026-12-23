@@ -7,8 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Handler
-import android.os.PowerManager
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
@@ -18,18 +18,19 @@ import com.ezhou.rotblock.Rotblock
 import com.ezhou.rotblock.audit.AuditLog
 import com.ezhou.rotblock.block.BlockSelfTest
 import com.ezhou.rotblock.block.FeedRegistry
-import com.ezhou.rotblock.block.Grayscale
 import com.ezhou.rotblock.block.FrictionGate
+import com.ezhou.rotblock.block.Grayscale
 import com.ezhou.rotblock.block.Interstitial
 import com.ezhou.rotblock.browser.BrowserRegistry
-import com.ezhou.rotblock.insights.DailyRollup
 import com.ezhou.rotblock.diag.Diagnostics
+import com.ezhou.rotblock.insights.DailyRollup
 import com.ezhou.rotblock.pause.PauseController
 import com.ezhou.rotblock.policy.Decision
 import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.policy.PolicyEngine
 import com.ezhou.rotblock.policy.TargetKind
 import com.ezhou.rotblock.policy.coverageByTarget
+import com.ezhou.rotblock.policy.sessionsCharged
 import com.ezhou.rotblock.policy.websiteMatchersOf
 import com.ezhou.rotblock.quota.UsageLedger
 import com.ezhou.rotblock.quota.UsageSession
@@ -356,308 +357,315 @@ class RotblockAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         guard("onServiceConnected") {
-            ledger = Rotblock.ledger(this)
-            pause = Rotblock.pause(this)
-            audit = Rotblock.audit(this)
-            grayscale = Grayscale(this)
-            val dispatch = object : ServiceDispatch {
-                override val context: Context get() = this@RotblockAccessibilityService
-                override val handler: Handler get() = this@RotblockAccessibilityService.handler
-                override val scope: CoroutineScope get() = this@RotblockAccessibilityService.scope
-            }
-            val serviceGuard = object : ServiceGuard {
-                override fun guard(where: String, block: () -> Unit) =
-                    this@RotblockAccessibilityService.guard(where, block)
-                override fun trace(message: String) = this@RotblockAccessibilityService.trace(message)
-            }
-            val actions = object : AccessibilityActions {
-                override fun rootInActiveWindow() = this@RotblockAccessibilityService.rootInActiveWindow
-                override fun performGlobalAction(action: Int) =
-                    this@RotblockAccessibilityService.performGlobalAction(action)
-                override fun startActivity(intent: Intent) =
-                    this@RotblockAccessibilityService.startActivity(intent)
-            }
-            val belief = object : ForegroundBelief {
-                override val currentPackage: String? get() = this@RotblockAccessibilityService.currentPackage
-                override val currentTargetId: String? get() = this@RotblockAccessibilityService.currentTargetId
-                override val lastWindowReadAtMs: Long get() = pageInspector.lastWindowReadAtMs()
-            }
-            val coverage = object : CoverageIndex {
-                override val ignoredPackages: Set<String> get() = this@RotblockAccessibilityService.ignoredPackages
-                override val websiteMatchers: List<String> get() = this@RotblockAccessibilityService.websiteMatchers
-            }
-            val coordination = object : InspectCoordination {
-                override val revealAttemptedThisVisit: Boolean
-                    get() = this@RotblockAccessibilityService.revealAttemptedThisVisit
-                override fun markRevealAttempted() {
-                    this@RotblockAccessibilityService.revealAttemptedThisVisit = true
-                }
-                override fun foregroundSettlePending() = handler.hasCallbacks(settleForeground)
-                override fun scheduleForegroundSettle() =
-                    this@RotblockAccessibilityService.scheduleForegroundSettle()
-            }
-            val sink = object : InspectedTargetSink {
-                override fun recordInspectError(error: Throwable) = audit.recordError("inspect", error)
-                override fun noteDetectionLook(pkg: String, foundFeedKey: String?) =
-                    detectionJournal.noteDetectionLook(pkg, foundFeedKey)
-                override fun rememberVisit(pkg: String, targetId: String) = visits.remember(pkg, targetId)
-                override fun forgetVisit(pkg: String) = visits.forget(pkg)
-                override fun appTargetFor(pkg: String) = this@RotblockAccessibilityService.appTargetFor(pkg)
-                override fun applyTarget(targetId: String?, nowMs: Long, confirmed: Boolean) =
-                    this@RotblockAccessibilityService.applyTarget(targetId, nowMs, confirmed)
-            }
-            pageInspector = PageInspector(
-                handler = handler,
-                actions = actions,
-                belief = belief,
-                settings = settingsMirror,
-                serviceGuard = serviceGuard,
-                coverage = coverage,
-                coordination = coordination,
-                sink = sink,
-            )
-            val followUp = object : EscapeFollowUp {
-                override fun requestInspect(pkg: String) = pageInspector.requestInspect(pkg)
-                override fun evaluateAndEnforce(targetId: String, nowMs: Long) =
-                    this@RotblockAccessibilityService.evaluateAndEnforce(targetId, nowMs)
-                override fun persistVisit() = this@RotblockAccessibilityService.persistVisit()
-            }
-            val visitOps = object : VisitMemoryOps {
-                override fun remember(pkg: String, targetId: String) = visits.remember(pkg, targetId)
-                override fun forget(pkg: String) = visits.forget(pkg)
-            }
-            val heldConfidence = object : HeldConfidence {
-                override val confirmed: Boolean get() = confidence.confirmed
-                override fun clear() = confidence.clear()
-            }
-            escapeController = EscapeController(
-                handler = handler,
-                serviceGuard = serviceGuard,
-                belief = belief,
-                actions = actions,
-                visits = visitOps,
-                confidence = heldConfidence,
-                followUp = followUp,
-            )
-            val screen = object : BlockScreenFacts {
-                override val targetConfirmed: Boolean get() = confidence.confirmed
-                override fun policiesCovering(targetId: String) = enabledPoliciesCovering(targetId)
-                override fun pauseSince(targetId: String) = pause.effectivePauseSince(targetId)
-                override fun escapeFor(targetId: String) = escapeController.escapeFor(targetId)
-            }
-            enforcementUi = EnforcementUi(
-                dispatch = dispatch,
-                serviceGuard = serviceGuard,
-                audit = { audit },
-                settings = settingsMirror,
-                belief = belief,
-                actions = actions,
-                screen = screen,
-                persistHudPosition = { x, y ->
-                    Rotblock.settings(this@RotblockAccessibilityService).setHudPosition(x, y)
-                },
-            )
-            val hooks = object : WorkoutHooks {
-                override fun blockOverlayShowing() = enforcementUi.overlayShowing()
-                override fun reEvaluate() = reEvaluateCurrent()
-                override fun launchIntent(packageName: String) =
-                    packageManager.getLaunchIntentForPackage(packageName)
-                override fun soonest(a: Long?, b: Long?) = soonestMs(a, b)
-            }
-            workout = WorkoutCoordinator(
-                context = this,
-                audit = { audit },
-                serviceGuard = serviceGuard,
-                belief = belief,
-                actions = actions,
-                hooks = hooks,
-            )
-            val accounting = object : CaptureAccounting {
-                override fun sessionsForTarget(targetId: String, nowMs: Long) = ledger.sessionsFor(targetId, nowMs)
-                override fun sessionsForPolicy(policy: Policy, targetId: String, nowMs: Long) =
-                    sessionsFor(policy, targetId, nowMs)
-                override fun policiesCovering(targetId: String) = enabledPoliciesCovering(targetId)
-                override fun pauseUntil(targetId: String) = pause.effectivePauseUntil(targetId)
-                override suspend fun pauseBudget(nowMs: Long) = pause.budgetStatus(nowMs)
-            }
-            diagnostics = DiagnosticsCapture(
-                dispatch = dispatch,
-                serviceGuard = serviceGuard,
-                audit = { audit },
-                actions = actions,
-                live = {
-                    CaptureLive(
-                        currentPackage = currentPackage,
-                        currentTargetId = currentTargetId,
-                        ticking = ticking,
-                        tickDueAtMs = tickDueAtMs,
-                        frictionServedFor = enforcementUi.frictionServedFor(),
-                        targetConfirmed = confidence.confirmed,
-                        visitMemory = visits.snapshot(),
-                        searchPageMemory = pageInspector.searchPageSnapshot(),
-                        linkCorroborationPending = pageInspector.linkCorroborationSnapshot(),
-                        revealAttemptedThisVisit = revealAttemptedThisVisit,
-                        hudDismissedThisSession = enforcementUi.hudDismissedThisSession,
-                        policiesByTarget = policiesByTarget,
-                        websiteMatchers = websiteMatchers,
-                        dayStartHour = settingsMirror.dayStartHour,
-                        openTargetId = ledger.openTargetId,
-                        pausedUntilMs = pause.pauses.untilMs,
-                        pausedTargets = pause.pauses.targets,
-                    )
-                },
-                accounting = accounting,
-            )
+            buildCollaborators()
             ignoredPackages = buildIgnoredPackages()
             trace("onServiceConnected: fresh instance, state reset")
             EnforcementStatus.setConnected(true)
-
-            // Our own screens blind every read taken while they are up, and the app underneath
-            // resumes before they stop -- so the window-state change that would prompt a re-read
-            // arrives too early to see past us. This is the second chance.
-            Interstitial.onCleared = {
-                handler.post { guard("interstitialCleared") {
-                    trace("interstitial cleared, re-evaluating")
-                    reEvaluateCurrent()
-                } }
-            }
-
-            // The moment one of our own screens goes up, not just when it comes down. Without this
-            // the friction countdown and the pause cooldown are charged against the target's quota
-            // in full, and the on-screen ring keeps visibly counting down over a screen that is not
-            // the target, until the next tick happens to notice.
-            Interstitial.onShown = {
-                handler.post { guard("interstitialShown") {
-                    trace("interstitial shown, re-evaluating")
-                    reEvaluateCurrent()
-                } }
-            }
-
-            // The countdown is the only thing that can see itself: whether it came up at all, and
-            // whether it was sat through rather than merely shown. Both arrive on the main thread
-            // already; posting keeps every write to the gate on the same thread as the service's.
-            FrictionGate.onShown = { targetId ->
-                handler.post { guard("frictionShown") { enforcementUi.frictionAppeared(targetId) } }
-            }
-            FrictionGate.onHidden = { targetId ->
-                handler.post { guard("frictionHidden") { enforcementUi.frictionHidden(targetId) } }
-            }
-            FrictionGate.onServed = { targetId ->
-                handler.post { guard("frictionServed") {
-                    trace("friction served for $targetId")
-                    enforcementUi.frictionServed(targetId)
-                    persistVisit()
-                } }
-            }
-            FrictionGate.onDeclined = { targetId ->
-                handler.post { guard("frictionDeclined") {
-                    trace("friction declined for $targetId")
-                    escapeController.noteEscaped()
-                    escapeController.verifyEscaped(targetId, System.currentTimeMillis())
-                } }
-            }
-
-            // Runs on Setup's own thread, which is already the main thread this service does
-            // everything on -- no dispatch needed, unlike the callbacks above that can fire from a
-            // background coroutine. guard() returns Unit, not the Boolean this needs to report
-            // back to Setup, so the same never-crash contract is inlined here instead.
-            BlockSelfTest.onRequested = {
-                runCatching { enforcementUi.runBlockSelfTest() }
-                    .onFailure { if (::audit.isInitialized) audit.recordError("blockSelfTest", it) }
-                    .getOrDefault(false)
-            }
-
-            // Posted rather than run inline: the QS tile that triggers this is not on this
-            // service's main thread by contract, and everything the capture reads below is.
-            Diagnostics.onCaptureRequested = { requestedAtMs ->
-                handler.post { guard("diagnosticsCapture") { diagnostics.startDiagnosticsCapture(requestedAtMs) } }
-            }
-
-            // Fires on liveness or start-time changes -- not on every re-post of Strong's ongoing
-            // notification. Posting re-enters this service by way of re-evaluating what should be
-            // on screen, so it goes through the handler like every other listener above.
-            WorkoutMode.onChanged = {
-                handler.post { guard("workoutChanged") { workout.onWorkoutModeChanged() } }
-            }
+            listenToOwnScreens()
+            listenToRequests()
 
             // Undo a greyscale left on by a crash before doing anything else.
             grayscale.restoreOnStart()
 
             outage.reportPreviousOutage()
-
-            // Isolated: if this throws, the outer guard would swallow it and skip everything
-            // below, leaving the service alive but never loading a single policy. Losing
-            // screen-state handling is survivable; losing enforcement is not.
-            runCatching {
-                ContextCompat.registerReceiver(
-                    this,
-                    screenReceiver,
-                    IntentFilter().apply {
-                        addAction(Intent.ACTION_SCREEN_OFF)
-                        addAction(Intent.ACTION_SCREEN_ON)
-                        addAction(Intent.ACTION_USER_PRESENT)
-                        addAction(Intent.ACTION_TIME_CHANGED)
-                        addAction(Intent.ACTION_TIMEZONE_CHANGED)
-                    },
-                    ContextCompat.RECEIVER_NOT_EXPORTED,
-                )
-            }.onFailure { audit.recordError("registerScreenReceiver", it) }
-
-            watchJob?.cancel()
-            watchJob = scope.launch {
-                attempt("loadLedger") {
-                    ledger.load(System.currentTimeMillis())
-                    ledger.prune(System.currentTimeMillis())
-                }
-                // Same opportunistic slot, for the same reason: this is the one path that runs on
-                // every connect, and nothing here may arm a job to do it on a schedule.
-                audit.prune(System.currentTimeMillis())
-                attempt("loadSettings") {
-                    pause.refresh()
-                    val settings = Rotblock.settings(this@RotblockAccessibilityService).current()
-                    settingsMirror.apply(settings)
-                    // Read once rather than from the settings flow below: the flow re-emits on
-                    // every unrelated settings change, and adopting the stored string again would
-                    // throw away whatever has been counted since the last flush.
-                    detectionJournal.load(settings.detectionCounters)
-                }
-                // Before the seed: a restored target that no loaded policy covers is dropped, and
-                // the persisted visit is overwritten with the drop.
-                attempt("loadPolicies") {
-                    adoptPolicies(
-                        Rotblock.database(this@RotblockAccessibilityService).policyDao().getAll(),
-                    )
-                }
-                // Not awaited: with no readable window it polls for ten seconds.
-                reseed()
-
-                launch {
-                    attempt("watchSettings") {
-                        Rotblock.settings(this@RotblockAccessibilityService).settings.collectLatest {
-                            pause.refresh()
-                            settingsMirror.apply(it)
-                            // A pause starting or ending changes what should be on screen right
-                            // now, and so does switching the countdown readout on or off.
-                            handler.post { guard("pauseChanged") { reEvaluateCurrent() } }
-                        }
-                    }
-                }
-                attempt("watchPolicies") {
-                    Rotblock.database(this@RotblockAccessibilityService).policyDao().observeAll()
-                        .collectLatest { list ->
-                            // Opportunistic apply: a due weakening lands the next time policies
-                            // are looked at. Late is fine; early is not.
-                            attempt("applyDue") {
-                                Rotblock.changeQueue(this@RotblockAccessibilityService).applyDue()
-                            }
-                            adoptPolicies(list)
-                            handler.post { guard("policiesChanged") { reEvaluateCurrent() } }
-                        }
-                }
-            }
+            registerScreenReceiver()
+            watchRulesAndSettings()
 
             inspectorJob?.cancel()
             inspectorJob = scope.launch { pageInspector.runInspector() }
+        }
+    }
+
+    private fun buildCollaborators() {
+        ledger = Rotblock.ledger(this)
+        pause = Rotblock.pause(this)
+        audit = Rotblock.audit(this)
+        grayscale = Grayscale(this)
+        val dispatch = object : ServiceDispatch {
+            override val context: Context get() = this@RotblockAccessibilityService
+            override val handler: Handler get() = this@RotblockAccessibilityService.handler
+            override val scope: CoroutineScope get() = this@RotblockAccessibilityService.scope
+        }
+        val serviceGuard = object : ServiceGuard {
+            override fun guard(where: String, block: () -> Unit) =
+                this@RotblockAccessibilityService.guard(where, block)
+            override fun trace(message: String) = this@RotblockAccessibilityService.trace(message)
+        }
+        val actions = object : AccessibilityActions {
+            override fun rootInActiveWindow() = this@RotblockAccessibilityService.rootInActiveWindow
+            override fun performGlobalAction(action: Int) =
+                this@RotblockAccessibilityService.performGlobalAction(action)
+            override fun startActivity(intent: Intent) =
+                this@RotblockAccessibilityService.startActivity(intent)
+        }
+        val belief = object : ForegroundBelief {
+            override val currentPackage: String? get() = this@RotblockAccessibilityService.currentPackage
+            override val currentTargetId: String? get() = this@RotblockAccessibilityService.currentTargetId
+            override val lastWindowReadAtMs: Long get() = pageInspector.lastWindowReadAtMs()
+        }
+        val coverage = object : CoverageIndex {
+            override val ignoredPackages: Set<String> get() = this@RotblockAccessibilityService.ignoredPackages
+            override val websiteMatchers: List<String> get() = this@RotblockAccessibilityService.websiteMatchers
+        }
+        val coordination = object : InspectCoordination {
+            override val revealAttemptedThisVisit: Boolean
+                get() = this@RotblockAccessibilityService.revealAttemptedThisVisit
+            override fun markRevealAttempted() {
+                this@RotblockAccessibilityService.revealAttemptedThisVisit = true
+            }
+            override fun foregroundSettlePending() = handler.hasCallbacks(settleForeground)
+            override fun scheduleForegroundSettle() =
+                this@RotblockAccessibilityService.scheduleForegroundSettle()
+        }
+        val sink = object : InspectedTargetSink {
+            override fun recordInspectError(error: Throwable) = audit.recordError("inspect", error)
+            override fun noteDetectionLook(pkg: String, foundFeedKey: String?) =
+                detectionJournal.noteDetectionLook(pkg, foundFeedKey)
+            override fun rememberVisit(pkg: String, targetId: String) = visits.remember(pkg, targetId)
+            override fun forgetVisit(pkg: String) = visits.forget(pkg)
+            override fun appTargetFor(pkg: String) = this@RotblockAccessibilityService.appTargetFor(pkg)
+            override fun applyTarget(targetId: String?, nowMs: Long, confirmed: Boolean) =
+                this@RotblockAccessibilityService.applyTarget(targetId, nowMs, confirmed)
+        }
+        pageInspector = PageInspector(
+            handler = handler,
+            actions = actions,
+            belief = belief,
+            settings = settingsMirror,
+            serviceGuard = serviceGuard,
+            coverage = coverage,
+            coordination = coordination,
+            sink = sink,
+        )
+        val followUp = object : EscapeFollowUp {
+            override fun requestInspect(pkg: String) = pageInspector.requestInspect(pkg)
+            override fun evaluateAndEnforce(targetId: String, nowMs: Long) =
+                this@RotblockAccessibilityService.evaluateAndEnforce(targetId, nowMs)
+            override fun persistVisit() = this@RotblockAccessibilityService.persistVisit()
+        }
+        escapeController = EscapeController(
+            handler = handler,
+            serviceGuard = serviceGuard,
+            belief = belief,
+            actions = actions,
+            visits = visits,
+            confidence = confidence,
+            followUp = followUp,
+        )
+        val screen = object : BlockScreenFacts {
+            override val targetConfirmed: Boolean get() = confidence.confirmed
+            override fun policiesCovering(targetId: String) = enabledPoliciesCovering(targetId)
+            override fun pauseSince(targetId: String) = pause.effectivePauseSince(targetId)
+            override fun escapeFor(targetId: String) = escapeController.escapeFor(targetId)
+        }
+        enforcementUi = EnforcementUi(
+            dispatch = dispatch,
+            serviceGuard = serviceGuard,
+            audit = { audit },
+            settings = settingsMirror,
+            belief = belief,
+            actions = actions,
+            screen = screen,
+            persistHudPosition = { x, y ->
+                Rotblock.settings(this@RotblockAccessibilityService).setHudPosition(x, y)
+            },
+        )
+        val hooks = object : WorkoutHooks {
+            override fun blockOverlayShowing() = enforcementUi.overlayShowing()
+            override fun reEvaluate() = reEvaluateCurrent()
+            override fun launchIntent(packageName: String) =
+                packageManager.getLaunchIntentForPackage(packageName)
+        }
+        workout = WorkoutCoordinator(
+            context = this,
+            audit = { audit },
+            serviceGuard = serviceGuard,
+            belief = belief,
+            actions = actions,
+            hooks = hooks,
+        )
+        val accounting = object : CaptureAccounting {
+            override fun sessionsForTarget(targetId: String, nowMs: Long) = ledger.sessionsFor(targetId, nowMs)
+            override fun sessionsForPolicy(policy: Policy, targetId: String, nowMs: Long) =
+                ledger.sessionsCharged(policy, targetId, nowMs)
+            override fun policiesCovering(targetId: String) = enabledPoliciesCovering(targetId)
+            override fun pauseUntil(targetId: String) = pause.effectivePauseUntil(targetId)
+            override suspend fun pauseBudget(nowMs: Long) = pause.budgetStatus(nowMs)
+        }
+        diagnostics = DiagnosticsCapture(
+            dispatch = dispatch,
+            serviceGuard = serviceGuard,
+            audit = { audit },
+            actions = actions,
+            live = {
+                CaptureLive(
+                    currentPackage = currentPackage,
+                    currentTargetId = currentTargetId,
+                    ticking = ticking,
+                    tickDueAtMs = tickDueAtMs,
+                    frictionServedFor = enforcementUi.frictionServedFor(),
+                    targetConfirmed = confidence.confirmed,
+                    visitMemory = visits.snapshot(),
+                    searchPageMemory = pageInspector.searchPageSnapshot(),
+                    linkCorroborationPending = pageInspector.linkCorroborationSnapshot(),
+                    revealAttemptedThisVisit = revealAttemptedThisVisit,
+                    hudDismissedThisSession = enforcementUi.hudDismissedThisSession,
+                    policiesByTarget = policiesByTarget,
+                    websiteMatchers = websiteMatchers,
+                    dayStartHour = settingsMirror.dayStartHour,
+                    openTargetId = ledger.openTargetId,
+                    pausedUntilMs = pause.pauses.untilMs,
+                    pausedTargets = pause.pauses.targets,
+                )
+            },
+            accounting = accounting,
+        )
+    }
+
+    private fun listenToOwnScreens() {
+        // Our own screens blind every read taken while they are up, and the app underneath
+        // resumes before they stop -- so the window-state change that would prompt a re-read
+        // arrives too early to see past us. This is the second chance.
+        Interstitial.onCleared = {
+            handler.post { guard("interstitialCleared") {
+                trace("interstitial cleared, re-evaluating")
+                reEvaluateCurrent()
+            } }
+        }
+
+        // The moment one of our own screens goes up, not just when it comes down. Without this
+        // the friction countdown and the pause cooldown are charged against the target's quota
+        // in full, and the on-screen ring keeps visibly counting down over a screen that is not
+        // the target, until the next tick happens to notice.
+        Interstitial.onShown = {
+            handler.post { guard("interstitialShown") {
+                trace("interstitial shown, re-evaluating")
+                reEvaluateCurrent()
+            } }
+        }
+
+        // The countdown is the only thing that can see itself: whether it came up at all, and
+        // whether it was sat through rather than merely shown. Both arrive on the main thread
+        // already; posting keeps every write to the gate on the same thread as the service's.
+        FrictionGate.onShown = { targetId ->
+            handler.post { guard("frictionShown") { enforcementUi.frictionAppeared(targetId) } }
+        }
+        FrictionGate.onHidden = { targetId ->
+            handler.post { guard("frictionHidden") { enforcementUi.frictionHidden(targetId) } }
+        }
+        FrictionGate.onServed = { targetId ->
+            handler.post { guard("frictionServed") {
+                trace("friction served for $targetId")
+                enforcementUi.frictionServed(targetId)
+                persistVisit()
+            } }
+        }
+        FrictionGate.onDeclined = { targetId ->
+            handler.post { guard("frictionDeclined") {
+                trace("friction declined for $targetId")
+                escapeController.noteEscaped()
+                escapeController.verifyEscaped(targetId, System.currentTimeMillis())
+            } }
+        }
+    }
+
+    private fun listenToRequests() {
+        // Runs on Setup's own thread, which is already the main thread this service does
+        // everything on -- no dispatch needed, unlike the callbacks above that can fire from a
+        // background coroutine. guard() returns Unit, not the Boolean this needs to report
+        // back to Setup, so the same never-crash contract is inlined here instead.
+        BlockSelfTest.onRequested = {
+            runCatching { enforcementUi.runBlockSelfTest() }
+                .onFailure { if (::audit.isInitialized) audit.recordError("blockSelfTest", it) }
+                .getOrDefault(false)
+        }
+
+        // Posted rather than run inline: the QS tile that triggers this is not on this
+        // service's main thread by contract, and everything the capture reads below is.
+        Diagnostics.onCaptureRequested = { requestedAtMs ->
+            handler.post { guard("diagnosticsCapture") { diagnostics.startDiagnosticsCapture(requestedAtMs) } }
+        }
+
+        // Fires on liveness or start-time changes -- not on every re-post of Strong's ongoing
+        // notification. Posting re-enters this service by way of re-evaluating what should be
+        // on screen, so it goes through the handler like every other listener above.
+        WorkoutMode.onChanged = {
+            handler.post { guard("workoutChanged") { workout.onWorkoutModeChanged() } }
+        }
+    }
+
+    private fun registerScreenReceiver() {
+        // Isolated: if this throws, the outer guard would swallow it and skip everything
+        // below, leaving the service alive but never loading a single policy. Losing
+        // screen-state handling is survivable; losing enforcement is not.
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                screenReceiver,
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_USER_PRESENT)
+                    addAction(Intent.ACTION_TIME_CHANGED)
+                    addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                },
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }.onFailure { audit.recordError("registerScreenReceiver", it) }
+    }
+
+    private fun watchRulesAndSettings() {
+        watchJob?.cancel()
+        watchJob = scope.launch {
+            attempt("loadLedger") {
+                ledger.load(System.currentTimeMillis())
+                ledger.prune(System.currentTimeMillis())
+            }
+            // Same opportunistic slot, for the same reason: this is the one path that runs on
+            // every connect, and nothing here may arm a job to do it on a schedule.
+            audit.prune(System.currentTimeMillis())
+            attempt("loadSettings") {
+                pause.refresh()
+                val settings = Rotblock.settings(this@RotblockAccessibilityService).current()
+                settingsMirror.apply(settings)
+                // Read once rather than from the settings flow below: the flow re-emits on
+                // every unrelated settings change, and adopting the stored string again would
+                // throw away whatever has been counted since the last flush.
+                detectionJournal.load(settings.detectionCounters)
+            }
+            // Before the seed: a restored target that no loaded policy covers is dropped, and
+            // the persisted visit is overwritten with the drop.
+            attempt("loadPolicies") {
+                adoptPolicies(
+                    Rotblock.database(this@RotblockAccessibilityService).policyDao().getAll(),
+                )
+            }
+            // Not awaited: with no readable window it polls for ten seconds.
+            reseed()
+
+            launch {
+                attempt("watchSettings") {
+                    Rotblock.settings(this@RotblockAccessibilityService).settings.collectLatest {
+                        pause.refresh()
+                        settingsMirror.apply(it)
+                        // A pause starting or ending changes what should be on screen right
+                        // now, and so does switching the countdown readout on or off.
+                        handler.post { guard("pauseChanged") { reEvaluateCurrent() } }
+                    }
+                }
+            }
+            attempt("watchPolicies") {
+                Rotblock.database(this@RotblockAccessibilityService).policyDao().observeAll()
+                    .collectLatest { list ->
+                        // Opportunistic apply: a due weakening lands the next time policies
+                        // are looked at. Late is fine; early is not.
+                        attempt("applyDue") {
+                            Rotblock.changeQueue(this@RotblockAccessibilityService).applyDue()
+                        }
+                        adoptPolicies(list)
+                        handler.post { guard("policiesChanged") { reEvaluateCurrent() } }
+                    }
+            }
         }
     }
 
@@ -1211,18 +1219,6 @@ class RotblockAccessibilityService : AccessibilityService() {
     private fun enabledPoliciesCovering(targetId: String): List<Policy> =
         policiesCovering[targetId].orEmpty().filter { it.enabled }
 
-    /**
-     * A group's usage is the union of its members', which is the whole reason groups cost the
-     * ledger nothing: time is recorded against the target in front whoever asks about it, so a
-     * minute on one site is charged to that site's own rule and to every group holding it, at once.
-     */
-    private fun sessionsFor(policy: Policy, targetId: String, nowMs: Long): List<UsageSession> =
-        if (policy.kind == TargetKind.GROUP) {
-            policy.chargedTargets.flatMap { ledger.sessionsFor(it, nowMs) }
-        } else {
-            ledger.sessionsFor(targetId, nowMs)
-        }
-
     private fun evaluateAndEnforceInner(targetId: String, nowMs: Long) {
         val covering = enabledPoliciesCovering(targetId)
         if (covering.isEmpty()) return
@@ -1236,7 +1232,7 @@ class RotblockAccessibilityService : AccessibilityService() {
         ledger.touch(nowMs)
         val verdict = PolicyEngine.evaluateAll(
             covering,
-            { sessionsFor(it, targetId, nowMs) },
+            { ledger.sessionsCharged(it, targetId, nowMs) },
             // The later of the global pause and this target's own scoped pause. A scoped pause
             // relaxes only the app it names, so the game you paused unblocks while a social app
             // covered by another rule stays blocked. See [PauseController.effectivePauseUntil].
@@ -1359,7 +1355,7 @@ class RotblockAccessibilityService : AccessibilityService() {
         // adds the reminder's, since it can fall due on a held target the same as with none. All
         // that is left here is to be awake for whichever is soonest. Read after
         // refreshWorkoutReminder has already run above, so nextReminderAtMs is current.
-        val recheckAtMs = soonestMs(decision.recheckAtMs, workout.workoutDeadlineMs(nowMs))
+        val recheckAtMs = listOfNotNull(decision.recheckAtMs, workout.workoutDeadlineMs(nowMs)).minOrNull()
         if (recheckAtMs != null) {
             startTicking(
                 recheckAtMs - nowMs,
@@ -1418,13 +1414,6 @@ class RotblockAccessibilityService : AccessibilityService() {
         workout.refreshWorkoutReminder(nowMs)
         val until = workout.workoutDeadlineMs(nowMs)
         if (until == null) stopTicking() else startTicking(until - nowMs, maxIntervalMs = MAX_IDLE_TICK_MS)
-    }
-
-    /** The soonest of two deadlines, either of which may be absent. */
-    private fun soonestMs(a: Long?, b: Long?): Long? = when {
-        a == null -> b
-        b == null -> a
-        else -> minOf(a, b)
     }
 
     /**
