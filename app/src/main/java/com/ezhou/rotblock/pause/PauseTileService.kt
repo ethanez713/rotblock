@@ -15,9 +15,8 @@ import kotlinx.coroutines.launch
 /**
  * One tap from the notification shade to the pause flow.
  *
- * This is the ergonomic fix for the thing that actually broke the old setup: needing a legitimate
- * five minutes on a blocked app meant opening a settings screen and switching a policy off, which
- * is both slow and permanent. From here it is a swipe and a tap, and it always expires.
+ * The alternative to reach for when five minutes on a blocked app are legitimate is switching the
+ * policy off, which is slow and permanent. This is a swipe and a tap, and it always expires.
  */
 class PauseTileService : TileService() {
 

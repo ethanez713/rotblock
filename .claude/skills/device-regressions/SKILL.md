@@ -18,23 +18,18 @@ adb shell cmd notification allow_listener com.ezhou.rotblock/.workout.WorkoutLis
 adb shell appops set com.ezhou.rotblock GET_USAGE_STATS allow
 ```
 
-The usage-stats line is optional too: without it Insights shows rotblocked time only.
-
-That last line is workout mode's automatic half, and it is the only optional one here: without it
-workout mode still works, but only when started by hand from Setup. It can also be granted in
-Settings → Notifications → Notification access.
-
-That last one is worth more than it looks. It is what greyscale needs, and it is also what lets
-rotblock put itself back into Android's accessibility list after a force-stop drops it — which on
-One UI is the difference between enforcement returning on its own and it staying off until someone
-notices. See "Knowing when it is not working".
+- `WRITE_SECURE_SETTINGS` is what greyscale needs, and what lets rotblock put itself back into
+  Android's accessibility list after a force-stop drops it. On One UI that is the difference between
+  enforcement returning on its own and staying off until someone notices. See
+  `.claude/rules/readiness.md`.
+- `allow_listener` is optional: without it workout mode only starts by hand from Setup. It can also
+  be granted in Settings → Notifications → Notification access.
+- `GET_USAGE_STATS` is optional: without it Insights shows rotblocked time only.
 
 Then enable the service in Settings → Accessibility. On Samsung/One UI devices also set Battery →
 **Unrestricted** and remove rotblock from "Deep sleeping apps", or the system kills it.
 
 ## Manual regressions
-
-Manual regressions, since these need a device:
 
 - Give a hard-blocked app a 10-minute daily pool and open it: it must not block, the ring must count
   down from what is left of the pool, and Setup → **Right now** must say "charging, on its daily
@@ -51,29 +46,26 @@ Manual regressions, since these need a device:
 - Then, still with the quota at zero, take "Leave this site" and immediately reopen the blocked
   site: it must block again. Also tap the address bar on a blocked site and type a few letters —
   the block must not lift just because the bar stopped reading as a URL.
-- The other direction, which had no symptom until a capture caught it: with the quota at zero, take
+- The other direction: with the quota at zero, take
   "Leave this site" and immediately pull the notification shade down and hold it open for ten
   seconds. The block must **not** come back. Every read in the verify window bounces off the shade,
-  and treating that as "the browser refused" re-blocked a page already sitting on the loopback URL —
-  four escapes in 24 seconds, five block screens, no way to get past it by doing anything right.
+  and treating that as "the browser refused" re-blocks a page already sitting on the loopback URL.
   Setup → **Right now** must show "nothing readable yet, still waiting". A browser that genuinely
   refuses is the case above and must still re-block after about three seconds, because a read that
   reached the browser's own window is evidence even when the bar in it was unreadable.
 - Scroll a quota'd site until the address bar hides, switch to another app, come back, and keep
   scrolling: Setup → **Right now** must still say it is counting time against that site, and the
-  block must arrive on schedule. This is the one that had no symptom.
-- With a friction rule on a website, take "Not really — take me back": the browser must end up on
-  the loopback page, so reopening it does not land back on the site with the countdown spent.
+  block must arrive on schedule. A failure here has no other symptom.
 - Put a hard block on a schedule ending a couple of minutes out, sit inside the app without
   touching anything, and confirm the block lifts on its own at the boundary. Then set one starting
   a couple of minutes out, sit in the app the same way, and confirm the block *arrives* — this is
   the direction that fails open, and neither edge fires an event.
 - With a quota'd app outside its scheduled hours, use it a while and check Setup → **Right now**
   says "outside its hours, not charging" and the quota bar has not moved.
-- The acquisition case, which is the one with no symptom: open a quota'd site, scroll until the
+- Acquisition: open a quota'd site, scroll until the
   address bar is gone, then switch away and force-stop rotblock so nothing is remembered. Come back
   to the still-scrolled page. It must start counting within a few seconds — Setup → **Right now**
-  should show a read ending `links=N -> web:…`. Before `LinkConsensus` this sat there forever.
+  should show a read ending `links=N -> web:…`.
 - Then the false-block direction: on a page with a rule, follow an outbound link to a site with no
   rule and scroll it immediately. It must **not** be blocked, and the read must stay `Unreadable`
   rather than inventing the previous host.
@@ -81,11 +73,10 @@ Manual regressions, since these need a device:
   reddit, search Google for "reddit" and scroll the results until the address bar goes away. Nothing
   may block — every link on screen agrees on reddit.com and the page is Google. Then tap a result:
   it must block on arrival.
-- The same direction again, on the page that actually got through: ask Google something whose
+- The same direction again, on a page the per-link veto cannot see: ask Google something whose
   results are mostly reddit threads with a couple of YouTube videos mixed in — so the links agree on
   reddit but **not one of them is a google.com link** — and scroll until the address bar is gone.
-  Nothing may block, and no friction countdown may appear. This is the case the per-link veto cannot
-  see; only the page title stops it.
+  Nothing may block, and no friction countdown may appear. Only the page title stops this one.
 - With a rule on reddit and a reddit tab open *in the background*, open Samsung Internet's tab
   switcher from some other tab. Nothing may block, and Setup → **Right now** should show the read
   saying several urls were on offer. Then check the same from a reddit tab in front: the block
@@ -95,9 +86,8 @@ Manual regressions, since these need a device:
   straight through.
 - With a friction rule on a quota'd site, open it and let the countdown appear: the countdown ring
   must **not** be on screen over it, and the quota must not move while you sit there. Do the same
-  with the pause cooldown. Before the interstitial announced itself this cost up to fifteen seconds
-  of quota per visit, with the ring visibly counting it down.
-- Take "Not really — take me back" on a friction countdown for a website, then reopen the browser:
+  with the pause cooldown.
+- Take "Take me back" on a friction countdown for a website, then reopen the browser:
   it must come up on the loopback page and stay there. No countdown for the site you just left.
   Same check after "Leave this site" on a real block screen.
 - With a rule on reddit, leave the browser sitting on a scrolled reddit page, switch away and come
@@ -105,7 +95,7 @@ Manual regressions, since these need a device:
   up a friction countdown (a restored target may not nag). Then scroll up so the address bar
   reappears — once a read confirms the target, the countdown is allowed again on the next visit.
 - Arrive on a scrolled page with a rule, with no address bar readable at all, and confirm it still
-  gets acquired — it now takes **two** agreeing scans, so allow a few seconds longer than before.
+  gets acquired — it takes **two** agreeing scans, so allow a few seconds.
   Setup → **Right now** should show "links agree on … , awaiting a second scan" and then the
   acquisition. If it shows the first line forever, corroboration is broken.
 - Pull down Quick Settings and tap the rotblock capture tile: the shade must stay open, nothing must
@@ -113,17 +103,14 @@ Manual regressions, since these need a device:
   then Setup → **Diagnostic captures** must list it. Open the file and confirm the node dump is
   there rather than "no readable window within 15s". Do this once from a browser and once from a
   plain app, since only the browser path goes through `requestInspect`.
-- The fail-open with no symptom at all: get the service into a stale foreground and confirm it comes
+- The stale foreground: get the service into a stale foreground and confirm it comes
   back. Open a quota'd site in Samsung Internet, leave to the home screen, come back, and keep
   scrolling. Setup → **Right now** must say it is counting against that site within a few seconds. If
   it recovered by the backstop rather than a normal app switch, the trail says so — look for
-  "foreground recheck: … was stale, corrected to …". Before this, the service could sit for twenty
-  minutes believing the launcher was in front while reddit was on screen, alive and enforcing nothing.
-- The capture that used to vanish: tap the capture tile and then force-stop rotblock from Settings →
+  "foreground recheck: … was stale, corrected to …".
+- A capture cut short: tap the capture tile and then force-stop rotblock from Settings →
   Apps within the next fifteen seconds, before the dump has had a chance to land. A file must still
-  appear, with its node dump saying the service was torn down while waiting. Before this, the tile
-  tap wrote nothing at all — no file, no error, no trace — and it did so in the one situation a
-  capture is worth most.
+  appear, with its node dump saying the service was torn down while waiting.
 - Put two quota'd sites in a group with an allowance smaller than the two put together. Spend most
   of the group's time on the first, then open the second: it must block on arrival even though its
   own rule has time left, and the block screen must name the **group**. Setup → **Right now** and
@@ -139,14 +126,12 @@ Manual regressions, since these need a device:
 - Give a group hours it is not currently inside, and its member site an always-on rule. Use the site
   a while: the member's bar moves and the group's must not, and the group must not start counting
   that time when its window opens later.
-- The one with no symptom at all, and the one this pair of rules exists for: set Settings → Lock
+- Waking without a lock screen: set Settings → Lock
   screen → **Lock automatically** to a delay of a minute or so, open a quota'd app, press power to
   blank the screen, then press power again **within that delay** so no lock screen appears. Setup →
-  **Right now** must be counting against that app again within a few seconds — before this, the
-  ticker stayed stopped and the app was never enforced or charged again for as long as you stayed
-  in it. Worth doing with a game, which emits no useful events of its own.
+  **Right now** must be counting against that app again within a few seconds. Worth doing with a game, which emits no useful events of its own.
 - Lock the phone inside a blocked app, unlock straight back into it, and confirm the block is there
-  when the screen comes back. Then the direction that had no symptom: lock the phone inside a
+  when the screen comes back. Then the other direction: lock the phone inside a
   quota'd app, unlock, and go straight to the home screen instead — Setup → **Right now** must stop
   naming that app within a few seconds, and its quota bar must not move while you sit on the
   launcher. Worth doing once with a game that has no accessibility chatter at all, which is the
@@ -161,7 +146,7 @@ Manual regressions, since these need a device:
 - Lock the phone inside an app with a friction rule, force-stop rotblock while the screen is off,
   then unlock straight back into it: the countdown must be owed again. The visit ended when the
   screen did, and a restored "already served" mark skips the wait with nothing left to re-arm it.
-- Press **back** on a friction countdown: it must behave like "Not really — take me back" (home for
+- Press **back** on a friction countdown: it must behave like "Take me back" (home for
   an app, the loopback page for a website), never drop you into the app. Waiting the countdown out
   and *then* pressing back is the one case that must let you in — the wait was served. To exercise
   the backstop under back, turn on developer options → **Don't keep activities**, start a countdown,
@@ -209,13 +194,21 @@ Manual regressions, since these need a device:
   as missing, the Blocks banner must **not** go red, and "Start a workout now" must still work.
 - Burn a quota to zero on an app rule with no schedule, then sit on the block screen without
   touching anything until its countdown reaches zero: the block must lift on its own. Nothing else
-  re-evaluates an app target, so before the quota's own refill was armed for, it sat there.
+  re-evaluates an app target, so this fails if the ticker is not armed for the refill.
 - With a `youtube.com/shorts` rule, open a Short in Samsung Internet and leave it on screen for a
   minute without touching anything: the block must stay up continuously. It must not disappear and
   come back every few seconds. Then tap through to an ordinary watch page — the block must lift.
 - With a `youtube.com/shorts` rule, open a Short in Samsung Internet and confirm it blocks even
-  though the address bar never shows a path there. Then the page it used to fire on instead: open a
-  normal watch page and **tap the video so the player controls appear**. It must not block — that
-  tap is what used to trigger it, because the controls carry Previous/Next-video and the old
-  signature keyed on exactly those. Check the YouTube home feed too, including scrolled down to a
+  though the address bar never shows a path there. Then the page it must not fire on: open a
+  normal watch page and **tap the video so the player controls appear**. It must not block: the
+  controls carry Previous/Next-video, which a signature keyed on those alone would match. Check the YouTube home feed too, including scrolled down to a
   Shorts shelf, where the links are Shorts but the screen is not a player.
+- Start a friction countdown or a pause cooldown, press home before it ends and wait longer than it
+  asks: coming back must start it over.
+- Rotate the phone while editing a rule: the target, the allowance and the hours must survive it.
+- Revoke usage access and open Insights: it must offer to turn it back on rather than show a day
+  with no phone use in it. Grant it again: earlier days must still be there.
+- Setup → **Export a copy** must say "Saved." and write a file holding the rules, the settings and
+  the daily usage rows. Cancel the file picker: nothing may be said.
+- Setup → **Test the block screen** must put a block screen up over rotblock, and it must come down on
+  its own.

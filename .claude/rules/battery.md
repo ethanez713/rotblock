@@ -63,7 +63,7 @@ Ground rules, which are mostly about what is absent:
   delivery to ongoing notifications, the only kind that can mark a workout; without that filter
   every notification on the phone crosses into this process to be thrown away.
 
-  The ticker may now run with **no target held**, which is new. A workout greys an app no rule
+  The ticker may run with **no target held**. A workout greys an app no rule
   covers, so the cap lapsing and a reminder falling due both change what is on screen while nothing
   at all is being enforced — and neither fires an event. It is armed for the soonest of those and
   clamped to `MAX_IDLE_TICK_MS`, so a workout costs one wakeup rather than 240 an hour, and

@@ -2,10 +2,10 @@
 <!--
   This file is most of the app's battery budget. An accessibility service is billed by how much the
   system has to compute and hand across a process boundary on its behalf, so every attribute here
-  is a running cost, and the ones that were not paying for themselves are gone.
+  is a running cost.
 
   No packageNames filter: policies are user-editable at runtime, so the service has to see every
-  app's window changes. typeWindowContentChanged is needed from phase 4 onward to notice URL bar
+  app's window changes. typeWindowContentChanged is needed to notice URL bar
   changes within a browser that never fires a window-state change.
 
   Flags, and what each is worth:
@@ -15,12 +15,10 @@
                                    Feed containers are exactly the sort of decorative scrolling
                                    view an app marks not-important, and a miss there is a silent
                                    fail-open. Detection wins over battery on this one.
-    flagRetrieveInteractiveWindows - REMOVED. It makes the system track and deliver the full
-                                   interactive window list on every event, and nothing here ever
-                                   called getWindows(); rootInActiveWindow needs only
-                                   canRetrieveWindowContent. It was overhead on every event from
-                                   every app, bought nothing, and is the single largest saving
-                                   available in this file.
+    flagRetrieveInteractiveWindows - deliberately absent. It makes the system track and deliver the
+                                   full interactive window list on every event, for a getWindows()
+                                   nothing here calls; rootInActiveWindow needs only
+                                   canRetrieveWindowContent.
 
   notificationTimeout is the framework's own coalescing window: the minimum gap between two events
   of the same type reaching us. Content-change bursts during a scroll are the firehose this app has

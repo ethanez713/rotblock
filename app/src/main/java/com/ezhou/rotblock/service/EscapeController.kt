@@ -142,9 +142,7 @@ class EscapeController(
      * "Leave this site" bought unlimited browsing on the site that had just run out of time.
      *
      * A request that hides a block must therefore carry its own proof of success -- but "no read
-     * landed" is not proof of anything. A device capture caught the old version of this re-blocking
-     * a browser that had already escaped, four times in 24 seconds, because every read in the
-     * verify window bounced off a transient `com.android.systemui` window and never got as far as
+     * landed" is not proof of anything: with the notification shade down, no read gets as far as
      * inspecting the browser at all. [verifyEscapeOutcome] tells that apart from an actual refusal
      * using [lastWindowReadAtMs], and [attempt]/[ESCAPE_VERIFY_ATTEMPTS] bound how long "nobody has
      * looked yet" gets to keep meaning that before it is treated as a refusal regardless.

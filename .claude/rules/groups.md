@@ -21,8 +21,8 @@ the same minute.
 
 **Nothing on screen is ever a group.** The target is still an app, a website or a feed;
 `coverageByTarget` indexes a group under each of its members, so a group's own id is a value in
-that map and never a key. Two things had been keying off "the policy that blocked you" and had to
-move to the target now that those differ:
+that map and never a key. Two things key off the target rather than "the policy that blocked you",
+because those differ:
 
 - The block screen's escape. `escapeLabelFor` takes the kind of the thing *on screen*; taking it
   from the blocking rule would offer "close this app" over a browser sitting on a page it cannot
@@ -62,17 +62,15 @@ queued edit would land its quota an hour late and silently put the dropped membe
 log reads `group:brainrot` — but every block already recorded points at that id, so editing only
 ever changes the label.
 
-### The one thing groups broke, which had no symptom
+### A rule may only be charged for its own hours
 
-Charging used to be exactly right without anyone thinking about it: the service closes the ledger
-session whenever a rule goes out of hours, and while a target had one rule that *was* the rule's
-hours. It stops being true here. A target is now charged whenever **any** policy covering it is
-live, so a rule sitting outside its own hours can find usage in the ledger that it must not count —
-which takes quota away for time the rule never governed, and over-charging is the one direction this
-app may not fail in.
+A target is charged whenever **any** policy covering it is live, so a rule sitting outside its own
+hours can find usage in the ledger that it must not count. Counting it takes quota away for time the
+rule never governed, over-charging is the one direction accounting may not fail in, and nothing on
+screen shows it happening.
 
 So `Schedule.activeIntervalsWithin` clips a policy's view of the sessions to the hours it was live
 for, and `PolicyEngine.chargeable` is the single call every adder-up goes through — the engine, the
 quota bar on the Blocks screen, and the per-rule effect line — so the bar cannot say something the
 block screen disagrees with. An always-on schedule answers the whole range without touching a
-calendar, so every rule written before this, and every group without hours, pays nothing for it.
+calendar, so a rule or a group without hours pays nothing for it.

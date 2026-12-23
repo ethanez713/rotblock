@@ -96,10 +96,9 @@ object WorkoutMode {
      * does not reach into [pkg].
      *
      * Everything a workout does -- blocking every rule, draining the colour, nudging you back --
-     * is one question answered per package, so it is one function rather than the copy of
-     * `activeUntilMs() != null && currentPackage != appPackage` that greyscale and the reminder
-     * each used to carry. The workout app was already exempt for the obvious reason; a music or
-     * podcast app is exempt for the same one, and adding it to that list is all the whitelist is.
+     * is one question answered per package, so it is one function. The workout app is exempt for
+     * the obvious reason; a music or podcast app is exempt for the same one, and adding it to that
+     * list is all the whitelist is.
      *
      * Being exempt subtracts the *override* and nothing else -- the caller goes on to evaluate the
      * package's own rules with no workout in the fold, so a rule on Spotify still blocks Spotify.

@@ -412,14 +412,12 @@ enum class EscapeVerdict { ESCAPED, REFUSED, UNCONFIRMED }
 /**
  * Whether an escape actually took, without collapsing "nobody has looked yet" into "the browser
  * refused" -- the same [Inspected.Unreadable]-vs-[Inspected.AppOnly] distinction this file draws
- * everywhere else, applied to the one place it was still missing.
+ * everywhere else.
  *
- * The original check re-blocked whenever [currentTargetId] was still [escapedTargetId] a fixed
- * delay after the escape, whatever caused that: a browser that genuinely refused to navigate, or a
- * run of reads that never got past `window belongs to com.android.systemui` and so never looked at
- * the browser at all. A device capture showed the second case: four escapes in 24 seconds, every
- * verify window landing on a transient system window, five re-blocks, and the browser sitting on
- * the loopback URL the whole time -- the escape had worked every single time.
+ * [currentTargetId] still being [escapedTargetId] is not a refusal by itself. With the notification
+ * shade down, every read stops at `window belongs to com.android.systemui` and never looks at the
+ * browser; on a device that re-blocked a page already sitting on the loopback URL, five times in 24
+ * seconds.
  *
  * [lastWindowReadAtMs] is the timestamp of the last read that got far enough to inspect the
  * package's own window -- see [PageInspector.resolveInspectedTarget] -- as opposed
@@ -429,7 +427,7 @@ enum class EscapeVerdict { ESCAPED, REFUSED, UNCONFIRMED }
  * - A read that landed *after* the escape and still names [escapedTargetId] is positive evidence
  *   the page did not move: `REFUSED`.
  * - Nothing readable yet is not evidence of anything. Re-blocking on it would punish an escape that
- *   worked for the crime of nobody having looked, which is the exact bug this replaces -- so it
+ *   worked for the crime of nobody having looked -- so it
  *   answers `UNCONFIRMED` and waits for another window, up to [maxAttempts] of them.
  *
  * `UNCONFIRMED` is not a fail-open: it is bounded by [maxAttempts], the screen is on and the user

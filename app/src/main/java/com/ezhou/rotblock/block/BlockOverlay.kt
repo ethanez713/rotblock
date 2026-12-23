@@ -223,7 +223,7 @@ class BlockOverlay(
      * Fills in the charts from the async load.
      *
      * No-op when hidden, when the block has moved to a different target since the load started,
-     * or when there is nothing to show — same as skipping the old two-line string of zeros.
+     * or when there is nothing to show.
      */
     @SuppressLint("SetTextI18n")
     fun setStats(stats: DiscouragingStatsResult, forTargetId: String) {

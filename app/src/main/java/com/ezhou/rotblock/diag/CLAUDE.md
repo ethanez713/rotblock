@@ -22,20 +22,16 @@ in front is precisely one of the failures being investigated and the case where 
 most. Refusing there would have made the tool blindest exactly where it is needed.
 
 That rule is `canDumpWindow`, and it lives beside `classifyInspection` rather than inside the
-service because it was once written down here and only half implemented in code: the first attempt
-relaxed the `currentPackage == null` case and left the requirement standing for every case where the
-service *did* know what was in front, which is the common one. A capture taken on device came back
-with no tree at all as a result. Being a pure function with tests is what stops the documented
-contract and the running code from drifting apart again. "Recorded rather than required" is the other
+service so that tests hold it to this contract, including the common case where the service *does*
+know what was in front and is wrong. "Recorded rather than required" is the other
 half and is not optional: `dumpStatus` names both packages in the dump's status, so a reader can tell
 the window the service expected from some other window recorded because refusing would have given
 nothing. Recording a disagreement silently, as if it agreed, would be its own misleading capture.
 
 **A capture in flight has to survive the service going away**, which is the one moment it is worth
-most and the one moment it used to be lost. The request gathers everything immediately and then waits
-up to fifteen seconds for a readable window; `teardown` cancels every pending handler callback, so a
-capture taken in that window wrote no file, logged no error, and left no trace — a tile tap that did
-nothing at all. So the pending capture is held in a field from the moment the request is gathered
+most. The request gathers everything immediately and then waits
+up to fifteen seconds for a readable window; `teardown` cancels every pending handler callback, which
+would leave a tile tap in that window with no file and no error. So the pending capture is held in a field from the moment the request is gathered
 (before the suspending facts read, which a teardown can also land in the middle of) and flushed by
 `teardown` before it clears the handler. That write is **synchronous**, on the teardown thread, for
 the same reason the outage timestamp beside it uses `commit()` rather than `apply()`: teardown is
@@ -50,12 +46,12 @@ both tells them apart.
 
 Captures live in `getExternalFilesDir("diagnostics")`: still unreadable by other apps, and reachable
 with `adb pull /sdcard/Android/data/com.ezhou.rotblock/files/diagnostics/`, which is how one
-actually gets in front of anyone debugging it. Newest 20 are kept. **A capture contains the page
+actually gets in front of anyone debugging it. Newest 20 are kept, for 30 days at most. **A capture contains the page
 URLs and on-screen text that led to a decision, which makes it the most sensitive thing this app
 holds** — it never leaves the phone on its own, there is no share path, and Setup says so plainly
 next to the button.
 
-**Package visibility is a trap for future lookups.** `QUERY_ALL_PACKAGES` is gone (Play refuses it
+**Package visibility is a trap for future lookups.** `QUERY_ALL_PACKAGES` is not requested (Play refuses it
 when a scoped declaration would do), so the manifest's `<queries>` block is the entire list of what
 this app can see: launchable apps, and things that handle http(s). Any new `PackageManager` call
 outside that returns empty or throws `NameNotFoundException` rather than failing loudly — including

@@ -151,7 +151,7 @@ class FrictionGate {
         var onServed: ((String) -> Unit)? = null
 
         /**
-         * The countdown was declined -- "Not really" or back -- rather than waited out or left to
+         * The countdown was declined -- "Take me back" or back -- rather than waited out or left to
          * time out. Reported with the target it covered so the service can treat the page it moved
          * away from as stale rather than merely unconfirmed; see
          * [com.ezhou.rotblock.service.RotblockAccessibilityService]'s `noteEscaped`.

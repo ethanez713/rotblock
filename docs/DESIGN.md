@@ -39,7 +39,7 @@ The numbered nodes are evidence tiers, strongest first. They are not a pipe ever
    current target.
 2. **Link consensus.** When the bar is absent — Samsung Internet removes the toolbar from the
    accessibility tree once you scroll — the host the page's own links agree on can acquire a
-   target. It takes two consecutive scans of the same package (`LinkCorroboration`), it reports a
+   target. It takes two agreeing scans in a row of the same package (`LinkCorroboration`), it reports a
    host and no path, and it never overrides a bar that was read. A search-results page is refused
    by name, because every link on it agrees on the thing you searched for.
 3. **Page signature.** The weakest tier, and the only one that can carry a path, which is how
@@ -52,7 +52,7 @@ A feed whose view ids are on screen wins before any of the three. A read that ca
 `Unreadable` and leaves the current target alone. `AppOnly` is the only answer allowed to clear it.
 
 `PolicyEngine.evaluateAll` folds every policy covering that target — its own rule, and each group
-it belongs to — with the ledger sessions and the pause and workout deadlines. The result is a
+it belongs to — with the ledger sessions, the daily pool, and the pause and workout deadlines. The result is a
 `Decision` plus `recheckAtMs`, the next time the answer could change with nobody touching the
 phone. The service arms one ticker for that deadline. A block draws the overlay. A deadline
 elapsing fires no event of its own; the next evaluation is what notices.

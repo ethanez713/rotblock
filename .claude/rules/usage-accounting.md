@@ -26,8 +26,9 @@ Worth knowing before "the quota feels wrong" gets debugged from scratch again. T
   it: nothing. Reddit then sits on screen filling no quota, heading for no block, with no symptom
   whatsoever. `VisitMemory` holds the last target *a read established* per package and
   `onForegroundChanged` restores it; the next successful read confirms or replaces it within about
-  a second. Only a read may write that memory, so it can never invent a target. Every trip out of
-  the browser and back used to reset the count: the pause screen, the home screen, a notification.
+  a second. Only a read may write that memory, so it can never invent a target. Without
+  it, every trip out of the browser and back resets the count: the pause screen, the home screen, a
+  notification.
 
 Direction still matters more than precision: losing accrued time gives quota back, over-charging
 takes it away. Where the two conflict, lose the time. That trade is about *rounding*, though — it

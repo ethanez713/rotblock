@@ -168,7 +168,7 @@ object PolicyEngine {
      *
      * A no-op for an always-on rule, which is what makes this free for every rule that has no
      * hours. For one that does, see [Schedule.activeIntervalsWithin] for why the service closing
-     * the session at the boundary is no longer enough on its own.
+     * the session at the boundary is not enough on its own.
      */
     fun chargeable(
         policy: Policy,

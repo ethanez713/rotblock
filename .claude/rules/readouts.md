@@ -42,6 +42,6 @@ session in progress ends (`hudDismissedThisSession` in `EnforcementUi`, cleared 
 closes), and the very next target to start accruing gets the ring back. If a drag could turn the
 ring off for good, its absence would stop meaning "nothing is being counted" and start meaning "or
 you swiped it away once, weeks ago, and forgot" — the exact ambiguity this whole section exists to
-remove. That is also why the ring now defaults on rather than off: the signal is only honest from
+remove. That is also why the ring defaults on: the signal is only honest from
 the first run if there was never a decision to make. The Setup toggle is still the one way to turn
 it off for good; that is a decision, made once, and it says so.

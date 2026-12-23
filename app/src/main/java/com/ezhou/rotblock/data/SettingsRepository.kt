@@ -74,13 +74,11 @@ data class RotblockSettings(
     /**
      * Show a countdown ring over an app while its allowance is being spent.
      *
-     * On by default. It used to default off because it was an overlay on top of whatever you were
-     * doing -- but it is draggable now, and a flick onto the dismiss target puts it out of the way
-     * for the rest of the visit at no cost worse than a swipe. That undercuts the old reason to
-     * hide it, and its second job outweighs the first regardless: every failure this app has had
+     * On by default, although it is an overlay on top of whatever you are doing: a failure here
      * looks like "the app is open and nothing is happening", and a ring that is *absent* while you
      * sit in a quota'd app says the service is not tracking, without opening rotblock to find out.
-     * That signal is only honest from the first run if the ring starts on.
+     * That signal is only honest from the first run if the ring starts on. A flick onto the dismiss
+     * target puts it out of the way for the rest of the visit.
      */
     val hudEnabled: Boolean = true,
     /** How opaque the ring is, 10..100. Low enough to ignore, high enough to notice missing. */

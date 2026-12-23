@@ -21,8 +21,8 @@ import kotlinx.coroutines.launch
 /**
  * Every knob that decides how hard it is to let something through, in one place.
  *
- * The pause budget and the weakening delay used to be two sections, and they are the same
- * question asked twice: how much friction sits between wanting past a rule and being past it. A
+ * The pause budget and the weakening delay share a section because they are the same question
+ * asked twice: how much friction sits between wanting past a rule and being past it. A
  * pause buys minutes now, a weakening delay taxes the edit that would buy them permanently, and
  * neither can switch blocking off for good.
  */
@@ -102,9 +102,8 @@ internal fun LettingThroughControls(settings: RotblockSettings) {
 /**
  * The countdown readout: a ring over the app, a notification, or neither.
  *
- * On by default now that the ring can be dragged out of the way instead of only ever accepted or
- * hidden for good. What earns it the space either way is the second thing it does: every failure
- * this app has had presents as "the app is open and nothing happens", and a readout that is
+ * What earns it the space is the second thing it does: a failure here presents as "the app is open
+ * and nothing happens", and a readout that is
  * *missing* while you sit in a quota'd app says the service is not counting, without opening
  * anything to find out. That is why the transparency slider stops at 10% rather than at nothing --
  * and why a drag-dismiss only lasts the one session rather than turning the ring off the way this

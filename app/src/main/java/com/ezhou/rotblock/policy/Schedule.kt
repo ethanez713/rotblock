@@ -137,13 +137,10 @@ data class Schedule(val blocks: List<TimeBlock> = emptyList()) {
     /**
      * The stretches this schedule is live for that overlap `[fromMs, toMs)`, merged and in order.
      *
-     * Exists so a rule can be charged only for time it was actually live for. That used to fall
-     * out of the service closing the ledger session whenever a rule went out of hours, which was
-     * exact while a target had exactly one rule. It stopped being exact with groups: a target in
-     * front is charged whenever *any* policy covering it is live, so a rule sitting outside its own
-     * hours can now find usage in the ledger that it must not count. Left uncorrected that takes
-     * quota away for time the rule never governed, which is the one direction this app may not err
-     * in -- see the note on the timer under-counting.
+     * Exists so a rule can be charged only for time it was actually live for. A target in front is
+     * charged whenever *any* policy covering it is live, so a rule sitting outside its own hours
+     * finds usage in the ledger that it must not count. Counting it takes quota away for time the
+     * rule never governed, which is the one direction accounting may not err in.
      *
      * Always-on answers the whole range without touching the calendar, so every rule written before
      * schedules existed, and every group without hours, pays nothing for this.

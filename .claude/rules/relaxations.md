@@ -78,9 +78,8 @@ paths:
 - **The friction countdown is per visit, and per wait *served* — not per screen shown.** It is once
   per visit rather than once per event (`FrictionGate`, re-armed on any genuine foreground change),
   and the countdown itself restarts whenever `FrictionActivity` comes back to the front. Both halves
-  matter and the second one is the hole: a coroutine in a stopped activity keeps counting, so
-  starting the five seconds, switching away and coming back a minute later used to hand you a
-  countdown already at zero. The gap between the reflex and the feed is the whole product; waiting
+  matter: the countdown runs only while the activity is started, because a coroutine that outlives
+  that serves the wait while you are somewhere else. The gap between the reflex and the feed is the whole product; waiting
   it out elsewhere is not waiting. Re-arming may only happen on a *foreground change*, never on any
   window event — a toast or a heads-up notification re-arming it would pop the countdown on top of
   an app you are already using.
@@ -170,11 +169,9 @@ paths:
 
   It is one function rather than three because a workout does three things — blocks every rule,
   drains the colour, nudges you back — and all three ask the same question about the app in front.
-  Greyscale and the reminder each carried their own copy of `activeUntilMs() != null && currentPackage
-  != appPackage`, which is the same shape as the eight-places greyscale bug one section up: the
-  workout app was exempt from the colour but not from the block, and a fourth reason to exempt
-  something would have had to be written into each of them separately. The workout app is now exempt
-  by being in the same answer, not by being special-cased beside it. A null package is never exempt —
+  Separate copies of that question drift: the workout app ends up exempt from the colour but not from
+  the block. The workout app is exempt by being in the same answer, not by being special-cased beside
+  it. A null package is never exempt —
   not knowing what is in front is exactly when the override should still apply.
 
   The reminder is the half that matters most in practice. Choosing the next podcast is not drifting,

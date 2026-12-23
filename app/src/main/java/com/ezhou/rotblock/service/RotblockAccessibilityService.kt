@@ -49,9 +49,9 @@ import kotlinx.coroutines.withContext
  * Bounds on how often an on-screen target is re-checked.
  *
  * The tick is scheduled for the *soonest deadline that matters* -- quota running out, or a pause
- * elapsing -- clamped into this range, rather than firing every second regardless. Sitting in a
- * twenty-minute allowance used to cost 1200 wakeups; it now costs about 80, and the deadline is
- * still hit exactly, because the interval is never longer than the time left.
+ * elapsing -- clamped into this range, rather than firing every second regardless. A twenty-minute
+ * allowance costs about 80 wakeups instead of 1200, and the deadline is still hit exactly, because
+ * the interval is never longer than the time left.
  *
  * The ceiling is not what keeps the ledger flushing -- [evaluateAndEnforce] touches it directly,
  * because the tick legitimately may not fire for its whole interval. See [UsageLedger].
@@ -92,19 +92,18 @@ private const val MAX_IDLE_TICK_MS = 10L * 24 * 60 * 60 * 1_000
 // inside the service and, when nothing is bound, from com.ezhou.rotblock.diag.Diagnostics itself.
 internal const val KEY_VISIT_PACKAGE = "visit_package"
 internal const val KEY_VISIT_TARGET = "visit_target"
-// A new key rather than the old "visit_friction_shown": that one recorded a countdown having been
-// *put up*, which is exactly the thing that no longer spends the wait. Reading a stale one back as
-// "served" would hand out one free bypass per upgrade.
+// Not "visit_friction_shown", which older installs still have on disk: that recorded a countdown
+// having been *put up*, and reading it back as "served" would hand out one free bypass per upgrade.
 internal const val KEY_VISIT_FRICTION_SERVED = "visit_friction_served"
 
 /**
  * Attempts to read the already-open window at startup, before giving up until the next event.
  *
- * Ten seconds, not the one second this used to allow. `rootInActiveWindow` returns null for a
- * while after a bind even with the screen on and an app plainly in front -- measured on device,
- * where `uiautomator dump` retrieved the very same window seconds later without trouble. Giving up
- * after a second meant a reinstall or a re-enable left the service permanently blind, because the
- * app it should have been watching was already in the foreground and would never announce itself.
+ * Ten seconds in all. `rootInActiveWindow` returns null for a while after a bind even with the
+ * screen on and an app plainly in front -- measured on device, where `uiautomator dump` retrieved
+ * the very same window seconds later without trouble. Giving up after a second leaves the service
+ * blind after a reinstall or a re-enable, because the app it should be watching is already in the
+ * foreground and will never announce itself.
  *
  * The cost is twenty null checks spread over ten seconds on a background coroutine, once per bind,
  * and only ever while a bind is happening. That is not a battery consideration; being blind is.
@@ -201,7 +200,7 @@ class RotblockAccessibilityService : AccessibilityService() {
     @Volatile private var policiesByTarget: Map<String, Policy> = emptyMap()
 
     /**
-     * Every policy covering a target id, which since groups is no longer at most one.
+     * Every policy covering a target id: its own rule and any number of groups.
      *
      * A target's own rule is indexed under its id; a group is indexed under each of its members.
      * Nothing on screen is ever a group, so a group's own id never appears here as a key -- it
@@ -750,11 +749,10 @@ class RotblockAccessibilityService : AccessibilityService() {
     /**
      * Resolves `pkg/className` against PackageManager, cached — the lookup is not free.
      *
-     * Since `QUERY_ALL_PACKAGES` was dropped this also answers false for a package we cannot *see*
-     * under scoped package visibility. That is the safe direction and mostly the desired one: what
-     * the `<queries>` declaration makes visible is everything with a launcher icon, so real apps
-     * still resolve, while `android`'s toast and overlay-warning windows — the ones that used to
-     * cancel a block by looking like an app switch — no longer resolve at all. A policy package
+     * Also answers false for a package we cannot *see* under scoped package visibility. That is the
+     * safe direction and mostly the desired one: the `<queries>` declaration makes everything with a
+     * launcher icon visible, so real apps resolve, while `android`'s toast and overlay-warning
+     * windows, which would cancel a block by looking like an app switch, do not. A policy package
      * reaches here too: its `FrameLayout` does not resolve, which is what sends that window to
      * [windowStateRoute] instead of adopting it.
      */
@@ -1182,7 +1180,7 @@ class RotblockAccessibilityService : AccessibilityService() {
      * Reports at the end of every path through this, not only the one [applyTarget] takes. A
      * decision reached by the ticker changes what is being charged with no target change and no
      * event of any kind -- an allowance running out is the ordinary case -- and leaving the
-     * snapshot behind made the Right now panel say "Counting time against: Example Game" with the
+     * snapshot behind made the Right now panel say "Counting time against: Chess" with the
      * block screen already up. That panel exists to answer whether time is being charged, so it is
      * the one readout that may not be stale about it.
      */

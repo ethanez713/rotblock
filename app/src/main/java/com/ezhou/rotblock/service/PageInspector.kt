@@ -34,27 +34,17 @@ private const val INSPECT_DEBOUNCE_MS = 250L
 private const val MIN_INSPECT_INTERVAL_MS = 1_000L
 
 /**
- * Bounds on the page-signal scan, which now collects two things in one walk: the link-target
+ * Bounds on the page-signal scan, which collects two things in one walk: the link-target
  * fallback (see [com.ezhou.rotblock.browser.LinkConsensus]) and the page-signature fallback (see
  * [com.ezhou.rotblock.browser.PageSignature]).
  *
- * [MAX_LINK_SCAN_NODES] is the only thing that bounds the cost of the walk. It used to look like
- * [MAX_LINK_URLS_RETAINED] was a second, cheaper stopping point for a links-only walk -- but
- * `wantLinks` requires the bar to be unreadable, and an unreadable bar makes `wantSignature` true
- * as well (its own condition is satisfied outright once the bar said nothing), so a links-only
- * walk that skips the signature collection never actually happens. Every walk that runs for links
- * already pays the full [MAX_LINK_SCAN_NODES] budget collecting descriptions too, whether or not
- * anything ends up wanting them. So [MAX_LINK_URLS_RETAINED] is a cap on memory only: how many of
- * the links a full walk turns up are worth holding on to once past it there is nothing left to
- * learn from more.
+ * [MAX_LINK_SCAN_NODES] is the only thing that bounds the cost of the walk. A links-only walk that
+ * could stop sooner never happens: links are wanted only when the bar is unreadable, and an
+ * unreadable bar makes the signature wanted as well.
  *
- * That matters because the old sample cap was silently discarding the evidence
- * [com.ezhou.rotblock.browser.LinkConsensus] needs most: on a search-results page the walk had
- * already visited every node in its budget, but kept only the first twelve links, which on a
- * "reddit" search could all be results -- so the veto that should have discarded the vote for
- * seeing a search engine's own navigation link never got to look at the rest of the page. Raising
- * the cap to the walk's actual node budget costs nothing extra; it stops throwing evidence away
- * that the walk had already paid to collect.
+ * [MAX_LINK_URLS_RETAINED] caps memory only, and a small value is a trap. A "reddit" search can
+ * open with a dozen results, and keeping only those hides the search engine's own navigation link
+ * further down, which is what vetoes the vote in [com.ezhou.rotblock.browser.LinkConsensus].
  *
  * A page's own navigation links still cluster at the top of its tree -- measured on device, ten of
  * them sit within thirty nodes of a depth-first walk -- so 64 is generous headroom over what a real
@@ -464,15 +454,7 @@ class PageInspector(
      * whole level of a feed before descending into anything.
      *
      * [MAX_LINK_SCAN_NODES] is the only thing that bounds this walk; [MAX_LINK_URLS_RETAINED] only
-     * bounds how many of the links found along the way are kept. There used to be a second, cheaper
-     * stopping point for a links-only walk, but nothing ever actually calls this with
-     * [collectSignature] false -- the caller only wants links when the bar is unreadable, and an
-     * unreadable bar makes it want the signature too, so every walk that runs for links already
-     * pays the full node budget. Capping the retained list separately, rather than stopping the walk
-     * early, is what stopped that cap from quietly discarding evidence the walk had already found:
-     * a search-results page can have a dozen results before its own navigation links appear, and a
-     * link cap that doubled as a scan limit meant [com.ezhou.rotblock.browser.LinkConsensus] never
-     * even saw them.
+     * bounds how many of the links found along the way are kept.
      *
      * Returns null when [MIN_PAGE_SCAN_INTERVAL_MS] has not elapsed, rather than an empty result.
      * The two are not the same thing and the caller cannot tell them apart from empty lists: one

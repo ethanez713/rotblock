@@ -63,12 +63,10 @@ evidence than the bar and is fenced in accordingly:
   covers. So `youtube.com/shorts` does not match through this route and degrades to "not blocked".
 - Anything short of near-unanimity (`MIN_AGREEMENT`, over at least `MIN_SAMPLES` parsed links)
   answers nothing at all. A page linking heavily outbound must not be able to carry the vote.
-- **The vote sees every link the walk found, not the first handful.** The sample used to stop at
-  twelve while the walk went on visiting all `MAX_LINK_SCAN_NODES` nodes anyway — the links-only walk
-  it was saving does not exist, because wanting links means the bar was unreadable, which also wants
-  a signature. So a results page could spend its whole sample on results before its own navigation
-  links appeared, and the search-engine veto never got to look at them. Widening it to
-  `MAX_LINK_URLS_RETAINED` costs no extra traversal; it stops discarding evidence already paid for.
+- **The vote sees every link the walk found, not the first handful.** A results page can open with a
+  dozen results before its own navigation links appear, and a small sample hides those from the
+  search-engine veto. A larger one costs no extra traversal: wanting links means the bar was
+  unreadable, which also wants a signature, so the walk visits its whole node budget either way.
 - **One scan is not enough.** `LinkCorroboration` requires the same host from two *consecutive*
   scans of the same package before the vote may acquire anything — a tree caught mid-load can skew
   one sample, and this is the acquisition route with the weakest evidence behind it. A scan naming a
@@ -169,15 +167,11 @@ answering `AppOnly` on those cleared the target between every pair of real scans
 read that *did* look and found no signature still answers `AppOnly`, because that is what lifts the
 block when you tap out of a Short onto an ordinary watch page.
 
-**A signature needs two kinds of evidence, and the first attempt used one kind, guessed.** It
-required "Previous video" *and* "Next video", written from an assumption about what a Shorts player
-looks like rather than from a capture of one — and it had the discriminator backwards in both
-directions at once. A device capture of the real player has "Next video" and **no** "Previous
-video", so the rule never once matched a Short; a normal watch page grows *both* labels the moment
-you tap the video and the controls appear, so the only thing it ever fired on was the page it must
-not. The reported symptom was exactly that: the block arriving on tap.
+**A signature needs two kinds of evidence.** Labels alone cannot tell the pages apart: a Shorts
+player has "Next video" and **no** "Previous video", and a normal watch page grows *both* the moment
+you tap the video and the controls appear. Requiring both labels matches only the page it must not.
 
-So a signature now also requires the page's own links to predominantly carry a path
+So a signature also requires the page's own links to predominantly carry a path
 (`Signature.requiredLinkPath`), read off Chromium's `targetUrl` extra. That half is *structural* — a
 real URL, indifferent to language and to a reskin — where the labels are somebody else's localized
 strings. Measured on device: the Shorts player offers three links of which two are `/shorts`; a
@@ -193,8 +187,7 @@ able to rename the page. Only links on the signature's own host are counted, so 
 cannot dilute the share and a `/shorts` path on an unrelated site cannot inflate it. Too few of the
 page's own links is no verdict at all rather than a verdict from one.
 
-The lesson is the one this whole file keeps relearning: **fixtures for these come off a capture, not
-out of a guess.** `PageSignatureTest` now holds the real Shorts player and the real watch page side
+**Fixtures for these come off a capture, not out of a guess.** `PageSignatureTest` holds the real Shorts player and the real watch page side
 by side, because a discriminator is only meaningful against the case it has to reject.
 
 To find current ids, with the app open:

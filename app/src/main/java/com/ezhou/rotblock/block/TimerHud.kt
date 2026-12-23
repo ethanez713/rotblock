@@ -86,12 +86,9 @@ private const val SNAP_ANIMATION_MS = 160L
  * tying it to the accrual session rather than to disk. This class does not know, and must not
  * need to know, when that expires.
  *
- * Used to be `FLAG_NOT_TOUCHABLE`, on the reasoning that it sits over someone else's UI and must
- * never eat a tap meant for the app underneath. That is still true for every tap -- this is a
- * readout, not a button, and a plain tap here still does nothing -- but a *drag* is now the one
- * gesture this window claims for itself. `FLAG_NOT_FOCUSABLE` stays regardless: the app underneath
- * must keep input focus and the IME through all of this, so typing in a text field with the ring
- * floating over it is never interrupted.
+ * Touchable, because a *drag* is the one gesture this window claims for itself; a plain tap does
+ * nothing. `FLAG_NOT_FOCUSABLE` keeps input focus and the IME with the app underneath, so typing in
+ * a text field with the ring floating over it is never interrupted.
  *
  * Geometry -- whether a drag is over the dismiss target, where a release snaps to, how far a drag
  * may be clamped -- is pure functions in `HudGeometry.kt`, not here, so it can be tested off a
@@ -203,9 +200,8 @@ class TimerHud(
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            // START, not END: the position is now driven by absolute pixels the drag gesture
-            // writes directly, and a gravity that itself pins an edge would fight that on every
-            // update.
+            // START, not END: the drag writes absolute pixels, and a gravity that pins the far edge
+            // would fight that on every update.
             gravity = Gravity.TOP or Gravity.START
             val edgeInset = dp(DEFAULT_EDGE_INSET_DP)
             // Clamped, not applied verbatim: a stored position was valid for the display it was

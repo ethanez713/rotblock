@@ -58,7 +58,7 @@ object BrowserRegistry {
             //   adb shell uiautomator dump /sdcard/w.xml && adb pull /sdcard/w.xml
             // on a scrolled-down page, looking for whatever node the toolbar-reveal gesture
             // corresponds to. Samsung Internet is the browser this exists for: it is the one whose
-            // toolbar leaves the tree entirely on scroll, per CLAUDE.md's "Fragile by nature".
+            // toolbar leaves the tree entirely on scroll, see `.claude/rules/page-reading.md`.
             revealBarId = null,
         ),
         BrowserSpec(

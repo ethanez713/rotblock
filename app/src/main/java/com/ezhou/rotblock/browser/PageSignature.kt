@@ -129,7 +129,7 @@ object PageSignature {
     /**
      * Whether some registered signature's host is [host] itself or a subdomain of it.
      *
-     * Used to gate the service's node walk: a signature can only ever refine a bar it agrees with,
+     * Gates the service's node walk: a signature can only ever refine a bar it agrees with,
      * so there is no point scanning for one on a page whose bar already said something incompatible
      * with every signature this registry knows about.
      */

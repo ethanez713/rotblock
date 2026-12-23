@@ -37,7 +37,7 @@ object LinkConsensus {
      * How many parsed link targets are needed before their agreement means anything.
      *
      * Below this a handful of navigation links on an otherwise unrelated page could carry the vote.
-     * Real pages clear it easily -- the measured Reddit post had 164 -- and the sample now goes up
+     * Real pages clear it easily -- the measured Reddit post had 164 -- and the sample goes up
      * to [com.ezhou.rotblock.service.MAX_LINK_URLS_RETAINED], which is what makes this a meaningful
      * floor rather than close to the ceiling: a search-results page can put a dozen results before
      * its own navigation links, so a low floor risked answering before the sample was large enough

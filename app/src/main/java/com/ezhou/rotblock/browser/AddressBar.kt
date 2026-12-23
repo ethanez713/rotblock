@@ -6,7 +6,7 @@ package com.ezhou.rotblock.browser
  * The question looks silly until you meet a screen with several of them. `findAccessibilityNodeInfosByViewId`
  * searches the whole tree, and browsers reuse their URL view ids: a tab switcher labels every card
  * with the URL of that tab, and the suggestion drop-down labels every row with the URL it would
- * take you to. Taking the first node with text -- which is what this used to do -- reads one of
+ * take you to. Taking the first node with text reads one of
  * those as "the page you are on", and blocks the tab list of a browser because one of the *other*
  * tabs is on a site with a rule. Observed on Samsung Internet.
  *

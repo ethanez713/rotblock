@@ -63,6 +63,7 @@ On-device regression checks for the rules above, and the one-time sideload setup
 ```
 ./gradlew assembleDebug
 ./gradlew testDebugUnitTest      # all pure JVM — no device needed
+./gradlew lintDebug              # CI fails on a lint error
 ```
 
 Needs JDK 17 and an Android SDK with platform 36; no Android Studio required.
