@@ -7,8 +7,13 @@ import java.util.Calendar
 import java.util.TimeZone
 import kotlin.math.roundToInt
 
-/** A usage session tagged with what it was spent on. */
-data class TargetSession(val targetId: String, val startMs: Long, val endMs: Long)
+/** A usage session tagged with what it was spent on, and the app that was inside when one is known. */
+data class TargetSession(
+    val targetId: String,
+    val startMs: Long,
+    val endMs: Long,
+    val containerId: String? = null,
+)
 
 /** One day's totals, keyed by target id. */
 data class DayBucket(val dayStartMs: Long, val perTarget: Map<String, Long>) {

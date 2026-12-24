@@ -33,6 +33,7 @@ import com.ezhou.rotblock.diag.toPolicySnapshot
 import com.ezhou.rotblock.pause.BudgetStatus
 import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.policy.PolicyEngine
+import com.ezhou.rotblock.policy.containerOf
 import com.ezhou.rotblock.quota.UsageSession
 import com.ezhou.rotblock.setup.gatherSetupFacts
 import com.ezhou.rotblock.setup.requirementsFor
@@ -96,8 +97,7 @@ internal class DiagnosticsCapture(
     private fun rootInActiveWindow() = actions.rootInActiveWindow()
     private fun ourPackage() = context.packageName
     private fun sessionsForTarget(targetId: String, nowMs: Long) = accounting.sessionsForTarget(targetId, nowMs)
-    private fun sessionsForPolicy(policy: Policy, targetId: String, nowMs: Long) =
-        accounting.sessionsForPolicy(policy, targetId, nowMs)
+    private fun sessionsForPolicy(policy: Policy, nowMs: Long) = accounting.sessionsForPolicy(policy, nowMs)
     private fun policiesCovering(targetId: String) = accounting.policiesCovering(targetId)
     private fun pauseUntil(targetId: String) = accounting.pauseUntil(targetId)
     private suspend fun pauseBudget(nowMs: Long) = accounting.pauseBudget(nowMs)
@@ -140,20 +140,23 @@ internal class DiagnosticsCapture(
         val appInfo = gatherAppInfo(context)
         val targetId = state.currentTargetId
         val sessions = targetId?.let { sessionsForTarget(it, now) }.orEmpty()
-        val covering = targetId?.let { policiesCovering(it) }.orEmpty()
-        // evaluateAll, not evaluate: the same question evaluateAndEnforce asked, over the same
-        // rules. A capture that folded only the target's own rule would show a website allowed
-        // while the phone in the user's hand was blocked by a group -- a capture of a different
+        val containerId = targetId?.let { containerOf(it, state.currentPackage) }
+        val covering = listOfNotNull(targetId, containerId).flatMap { policiesCovering(it) }.distinct()
+        // The same question evaluateAndEnforce asked, over the same rules. A capture that folded
+        // only the target's own rule would show a website allowed while the phone in the user's
+        // hand was blocked by a group or by the browser's rule -- a capture of a different
         // phone, which is the one thing this file may not produce.
         val verdict = targetId?.let { id ->
-            PolicyEngine.evaluateAll(
-                covering,
-                { sessionsForPolicy(it, id, now) },
-                pauseUntil(id),
-                WorkoutMode.overrideUntilMs(state.currentPackage, now),
-                now,
-                state.dayStartHour,
-            )
+            PolicyEngine.evaluateScreen(
+                targetId = id,
+                containerId = containerId,
+                policiesCovering = ::policiesCovering,
+                pausedUntil = ::pauseUntil,
+                sessionsFor = { sessionsForPolicy(it, now) },
+                workoutUntilMs = WorkoutMode.overrideUntilMs(state.currentPackage, now),
+                nowMs = now,
+                dayStartHour = state.dayStartHour,
+            ).verdict
         }
         val decision = verdict?.let { toDecisionSnapshot(it.decision) }
         return CaptureInput(

@@ -53,6 +53,28 @@ in `PolicyEngine.MergeStrategy`, and `evaluateAll` is split so each lives in one
 A new component of a `Policy` must be placed in one of the three — there is no default. That is the
 whole of the "app rule for behaviour, every rule for the budget" split.
 
+### The app around a page or a feed
+
+A site is shown inside a browser and a feed inside its app, and `PolicyEngine.evaluateScreen` judges
+the two apart and takes the strictest, so a rule on a site can add to the browser's and never lift it.
+`containerOf` names the app; its own rule and every group on it count.
+
+- **Each side keeps its own pool.** A pool outranks the rules on its own target and nothing on the
+  other, so free time on a site does not open a blocked browser. One flat list of rules would let it.
+  A group holding both the site and the browser is judged on both sides for the same reason.
+- **The wait and the colour stay own-wins.** The app around the target is one more fallback beside
+  the target's groups.
+- **A pause reaches inward only.** Pausing the site opens it whatever holds the browser, because a
+  pause that opened nothing would still be spent. Pausing the browser leaves the site's rules standing.
+- **The block screen answers for `ScreenVerdict.subjectId`**, the side that holds you. When it is the
+  browser, the way out is closing it and the pause on offer is the browser's: leaving the site would
+  land on the same block.
+- **A minute on the page is a minute in the app.** `usage_sessions.containerId` names the app, and
+  `sessionsFor` and `forTargetSince` answer for it with the pages inside included. It is null while
+  that app is paused, and on rows from before the column existed, so neither is charged to it.
+- **A feed no rule covers is enforced as the app around it** (`enforceableTarget`): a feed is
+  recognised with or without a rule, and the app's rule must not lapse while it is open.
+
 **Dropping a member is a weakening and waits**, for the same reason removing a rule does. A group
 whose members merely *moved* is therefore a weakening too, which is the fail-closed reading a
 schedule that moved already gets. `PendingChange` carries `members` for that reason: without it a

@@ -34,6 +34,8 @@ data class UsageSessionEntity(
     val endMs: Long,
     @ColumnInfo(defaultValue = "1")
     val countsTowardQuota: Boolean = true,
+    /** The app a page or feed was shown inside, when the time counts for that app's rules too. */
+    val containerId: String? = null,
 ) {
     fun toSession() = UsageSession(startMs, endMs, countsTowardQuota)
 }

@@ -49,7 +49,7 @@ private fun mean(xs: List<Long>): Long = if (xs.isEmpty()) 0L else xs.sum() / xs
  * [dayStarts] must be [STATS_DAYS] budget-day starts in ascending order. The fold is raw,
  * not schedule-clipped: off-hours and paused time count as time spent. A target that is in
  * several groups is not double-counted in the "all blocked" total because sessions are keyed
- * by target id, not by rule.
+ * by target id, not by rule. Time on a page counts for the browser it was in as well.
  */
 fun foldStats(
     targetId: String?,
@@ -60,15 +60,11 @@ fun foldStats(
     pauses: PauseDaily = PauseDaily(),
 ): DiscouragingStatsResult {
     require(dayStarts.size == STATS_DAYS)
-    val buckets = bucketByDay(sessions, dayStarts, nowMs)
-    val targetDaily = buckets.map { b ->
-        if (targetId != null) b.perTarget[targetId] ?: 0L else 0L
-    }
-    val allDaily = buckets.map { b ->
-        var sum = 0L
-        for ((id, ms) in b.perTarget) if (id in blockedTargetIds) sum += ms
-        sum
-    }
+    fun dailyTotals(counts: (String) -> Boolean) = bucketByDay(
+        sessions.filter { counts(it.targetId) || it.containerId?.let(counts) == true }, dayStarts, nowMs,
+    ).map { it.totalMs }
+    val targetDaily = dailyTotals { it == targetId }
+    val allDaily = dailyTotals { it in blockedTargetIds }
     return DiscouragingStatsResult(
         thisTargetDailyMs = targetDaily,
         allBlockedDailyMs = allDaily,
@@ -157,7 +153,7 @@ suspend fun loadDiscouragingStats(
 ): DiscouragingStatsResult {
     val dayStarts = recentDayStarts(nowMs, dayStartHour, STATS_DAYS)
     val sessions = usageDao.since(dayStarts.first())
-        .map { TargetSession(it.targetId, it.startMs, it.endMs) }
+        .map { TargetSession(it.targetId, it.startMs, it.endMs, it.containerId) }
     val blockedTargetIds = policyDao.getAll()
         .filter { it.enabled }
         .flatMap { it.chargedTargets }

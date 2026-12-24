@@ -46,6 +46,7 @@ suspend fun buildExport(db: RotblockDatabase, settings: RotblockSettings, nowMs:
             .put("startMs", s.startMs)
             .put("endMs", s.endMs)
             .put("countsTowardQuota", s.countsTowardQuota)
+            .put("containerId", s.containerId ?: JSONObject.NULL)
     })
 
     val auditEventsJson = JSONArray(auditEvents.map { e ->

@@ -248,8 +248,9 @@ class EnforcementUi(
     }
 
     /**
-     * [targetId] is what is on screen; [policy] is the rule that refused it, and since groups they
-     * are not always the same thing. The audit event is filed against the rule -- "most blocked"
+     * [targetId] is what is held: the page on screen, or the app around it when the app's rules hold
+     * it ([com.ezhou.rotblock.policy.PolicyEngine.ScreenVerdict.subjectId]). [policy] is the rule
+     * that refused it, and since groups they are not always the same thing. The audit event is filed against the rule -- "most blocked"
      * is a question about rules -- while the escape and its verification are about the page, which
      * is what [verifyEscaped] compares against `currentTargetId`.
      */

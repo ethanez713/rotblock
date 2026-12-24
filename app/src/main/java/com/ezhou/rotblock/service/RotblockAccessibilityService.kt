@@ -29,7 +29,9 @@ import com.ezhou.rotblock.policy.Decision
 import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.policy.PolicyEngine
 import com.ezhou.rotblock.policy.TargetKind
+import com.ezhou.rotblock.policy.containerOf
 import com.ezhou.rotblock.policy.coverageByTarget
+import com.ezhou.rotblock.policy.enforceableTarget
 import com.ezhou.rotblock.policy.sessionsCharged
 import com.ezhou.rotblock.policy.websiteMatchersOf
 import com.ezhou.rotblock.quota.UsageLedger
@@ -486,8 +488,7 @@ class RotblockAccessibilityService : AccessibilityService() {
         )
         val accounting = object : CaptureAccounting {
             override fun sessionsForTarget(targetId: String, nowMs: Long) = ledger.sessionsFor(targetId, nowMs)
-            override fun sessionsForPolicy(policy: Policy, targetId: String, nowMs: Long) =
-                ledger.sessionsCharged(policy, targetId, nowMs)
+            override fun sessionsForPolicy(policy: Policy, nowMs: Long) = ledger.sessionsCharged(policy, nowMs)
             override fun policiesCovering(targetId: String) = enabledPoliciesCovering(targetId)
             override fun pauseUntil(targetId: String) = pause.effectivePauseUntil(targetId)
             override suspend fun pauseBudget(nowMs: Long) = pause.budgetStatus(nowMs)
@@ -826,16 +827,18 @@ class RotblockAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Runs on the main thread; [targetId] null means nothing here is governed by a policy.
+     * Runs on the main thread; [foundId] null means nothing here is governed by a policy.
      *
-     * @param confirmed whether [targetId] comes from a read rather than a restore -- see
+     * @param confirmed whether [foundId] comes from a read rather than a restore -- see
      *   [TargetConfidence]. Every call site must state which it is.
      */
-    private fun applyTarget(targetId: String?, nowMs: Long, confirmed: Boolean) {
-        val covering = targetId?.let { enabledPoliciesCovering(it) }.orEmpty()
-        trace("applyTarget($targetId) policies=${covering.map { it.label }} cur=$currentTargetId servedFor=${enforcementUi.frictionServedFor()}")
-        if (targetId == null || covering.isEmpty()) {
-            if (enforcementUi.frictionServedFor() != null) trace("  ENDING friction visit (no policy for $targetId)")
+    private fun applyTarget(foundId: String?, nowMs: Long, confirmed: Boolean) {
+        val targetId = foundId?.let { found ->
+            enforceableTarget(found, containerOf(found, currentPackage)) { enabledPoliciesCovering(it).isNotEmpty() }
+        }
+        trace("applyTarget($foundId -> $targetId) cur=$currentTargetId servedFor=${enforcementUi.frictionServedFor()}")
+        if (targetId == null) {
+            if (enforcementUi.frictionServedFor() != null) trace("  ENDING friction visit (no policy for $foundId)")
             if (currentTargetId != null) {
                 EnforcementStatus.note("target $currentTargetId -> none (nothing here is covered)")
             }
@@ -865,7 +868,8 @@ class RotblockAccessibilityService : AccessibilityService() {
             // onForegroundChanged. See [hudDismissedThisSession]'s doc.
             enforcementUi.clearHudDismissals()
         }
-        confidence.apply(changed, confirmed)
+        // The app around a page nothing covers is in front whether or not the page was a guess.
+        confidence.apply(changed, confirmed || targetId != foundId)
         evaluateAndEnforce(targetId, nowMs)
         // After enforcement, so a friction screen just shown is part of what gets carried over.
         persistVisit()
@@ -1220,7 +1224,8 @@ class RotblockAccessibilityService : AccessibilityService() {
         policiesCovering[targetId].orEmpty().filter { it.enabled }
 
     private fun evaluateAndEnforceInner(targetId: String, nowMs: Long) {
-        val covering = enabledPoliciesCovering(targetId)
+        val containerId = containerOf(targetId, currentPackage)
+        val covering = listOfNotNull(targetId, containerId).flatMap { enabledPoliciesCovering(it) }.distinct()
         if (covering.isEmpty()) return
         // The cap lapsing fires no onChanged of its own, and a held target reaches this function
         // far more often than the no-target tick path does -- so a workout ending mid-visit on a
@@ -1230,21 +1235,26 @@ class RotblockAccessibilityService : AccessibilityService() {
         // legitimately not fire for its whole interval, and if the flush rode solely on the tick a
         // process kill would record the entire visit as zero seconds.
         ledger.touch(nowMs)
-        val verdict = PolicyEngine.evaluateAll(
-            covering,
-            { ledger.sessionsCharged(it, targetId, nowMs) },
-            // The later of the global pause and this target's own scoped pause. A scoped pause
+        val screen = PolicyEngine.evaluateScreen(
+            targetId = targetId,
+            containerId = containerId,
+            policiesCovering = ::enabledPoliciesCovering,
+            // The later of the global pause and the id's own scoped pause. A scoped pause
             // relaxes only the app it names, so the game you paused unblocks while a social app
             // covered by another rule stays blocked. See [PauseController.effectivePauseUntil].
-            pause.effectivePauseUntil(targetId),
+            pausedUntil = pause::effectivePauseUntil,
+            sessionsFor = { ledger.sessionsCharged(it, nowMs) },
             // Asked about the app in front rather than about the workout, so an allowed app falls
             // through to its own rules with no override in the fold. For a website target that is
             // the browser, which is the app you would have to have allowed.
-            WorkoutMode.overrideUntilMs(currentPackage, nowMs),
-            nowMs,
-            settingsMirror.dayStartHour,
+            workoutUntilMs = WorkoutMode.overrideUntilMs(currentPackage, nowMs),
+            nowMs = nowMs,
+            dayStartHour = settingsMirror.dayStartHour,
         )
+        val verdict = screen.verdict
         val decision = verdict.decision
+        // Not while the app is paused: that time may not be charged to its rules.
+        val chargedContainerId = containerId?.takeIf { pause.effectivePauseUntil(it) <= nowMs }
         val policy = verdict.governing ?: return
         trace("decision for ${policy.label} (of ${covering.size}): $decision")
         when (decision) {
@@ -1255,7 +1265,9 @@ class RotblockAccessibilityService : AccessibilityService() {
                 // spent — but it must not count toward quota. Off-hours is different: the rule
                 // does not exist, so nothing is recorded.
                 if (pausedUntil != null && !Interstitial.isShowing()) {
-                    ledger.startSession(targetId, nowMs, countsTowardQuota = false)
+                    ledger.startSession(
+                        targetId, nowMs, countsTowardQuota = false, containerId = chargedContainerId,
+                    )
                 } else {
                     ledger.closeSession(nowMs)
                 }
@@ -1271,7 +1283,7 @@ class RotblockAccessibilityService : AccessibilityService() {
                 // would put the squircle over one of our screens, so hold it back the same way.
                 if (pausedUntil != null && !Interstitial.isShowing()) {
                     enforcementUi.hideAllowanceCountdown()
-                    enforcementUi.showPauseCountdown(pausedUntil, targetId, nowMs)
+                    enforcementUi.showPauseCountdown(pausedUntil, screen.subjectId, nowMs)
                 } else {
                     enforcementUi.hideCountdown()
                 }
@@ -1303,7 +1315,7 @@ class RotblockAccessibilityService : AccessibilityService() {
                     enforcementUi.hideCountdown()
                     EnforcementStatus.note("$targetId: not charging, one of our screens is up")
                 } else {
-                    ledger.startSession(targetId, nowMs)
+                    ledger.startSession(targetId, nowMs, containerId = chargedContainerId)
                     // A pause elapsing into accrual on the same target fires no target change, so
                     // the squircle would otherwise linger next to the ring. It is not a pause any more.
                     enforcementUi.hidePauseCountdown()
@@ -1339,7 +1351,7 @@ class RotblockAccessibilityService : AccessibilityService() {
                     EnforcementStatus.note(
                         "$targetId: blocked (${decision.reason.name.lowercase().replace('_', ' ')})",
                     )
-                    enforcementUi.showBlock(policy, targetId, decision)
+                    enforcementUi.showBlock(policy, screen.subjectId, decision)
                 }
                 // After the block goes up, not before: on the pass where a block first appears
                 // `overlay.isShowing` is still false beforehand, so a due reminder would slip onto

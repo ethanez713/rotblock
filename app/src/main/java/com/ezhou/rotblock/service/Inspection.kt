@@ -34,8 +34,8 @@ sealed interface Inspected {
  * Split out from the service purely so this can be tested without a device, because the direction
  * each of these answers fails in is the whole fail-closed invariant.
  *
- * Precedence is feeds, then websites, then the app: a Shorts rule should win over a YouTube-app
- * rule.
+ * Precedence is feeds, then websites, then the app, narrowest first: the rules of the app around the
+ * one named here are judged with it, by [com.ezhou.rotblock.policy.PolicyEngine.evaluateScreen].
  *
  * @param feedKey the key of a [com.ezhou.rotblock.block.FeedRegistry] spec whose view ids were
  *   found on screen, or null if none were.

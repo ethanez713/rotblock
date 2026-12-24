@@ -12,6 +12,7 @@ import com.ezhou.rotblock.audit.AuditEvent
 import com.ezhou.rotblock.policy.Decision
 import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.policy.PolicyEngine
+import com.ezhou.rotblock.policy.containerOf
 import com.ezhou.rotblock.policy.coverageByTarget
 import com.ezhou.rotblock.policy.sessionsCharged
 import com.ezhou.rotblock.service.EnforcementStatus
@@ -80,16 +81,18 @@ object Diagnostics {
         val targetId = outage.visitTarget
         val sessions = targetId?.let { ledger.sessionsFor(it, now) }.orEmpty()
         val decision = targetId?.let { id ->
-            val covering = coverageByTarget(policies.filter { it.enabled })[id].orEmpty()
-            val verdict = PolicyEngine.evaluateAll(
-                covering,
-                { ledger.sessionsCharged(it, id, now) },
-                pause.effectivePauseUntil(id),
-                WorkoutMode.overrideUntilMs(outage.visitPackage, now),
-                now,
-                settings.dayStartHour,
+            val covering = coverageByTarget(policies.filter { it.enabled })
+            val screen = PolicyEngine.evaluateScreen(
+                targetId = id,
+                containerId = containerOf(id, outage.visitPackage),
+                policiesCovering = { covering[it].orEmpty() },
+                pausedUntil = pause::effectivePauseUntil,
+                sessionsFor = { ledger.sessionsCharged(it, now) },
+                workoutUntilMs = WorkoutMode.overrideUntilMs(outage.visitPackage, now),
+                nowMs = now,
+                dayStartHour = settings.dayStartHour,
             )
-            toDecisionSnapshot(verdict.decision)
+            toDecisionSnapshot(screen.verdict.decision)
         }
         val budget = runCatching { pause.budgetStatus(now) }.getOrNull()?.let {
             PauseBudgetSnapshot(it.pausesUsed, it.minutesUsed, it.maxPauses, it.maxMinutes)

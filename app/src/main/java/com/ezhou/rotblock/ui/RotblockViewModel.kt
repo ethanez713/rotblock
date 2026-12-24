@@ -191,6 +191,7 @@ class RotblockViewModel(app: Application) : AndroidViewModel(app) {
             _ruleEffects.value = all.associate { p ->
                 val sessions = p.chargedTargets
                     .flatMap { db.usageDao().forTargetSince(it, since) }
+                    .distinctBy { it.id }
                     .map { it.toSession() }
                 p.id to effectOf(p, sessions, events, now)
             }
@@ -219,6 +220,7 @@ class RotblockViewModel(app: Application) : AndroidViewModel(app) {
                     val since = minOf(now - windowMs, if (p.poolSeconds > 0) dayStart else now)
                     val recorded = p.chargedTargets
                         .flatMap { db.usageDao().forTargetSince(it, since) }
+                        .distinctBy { it.id }
                         .map { it.toSession() }
                     val sessions = PolicyEngine.chargeable(p, recorded, now)
                     val used = RollingQuota.usedInWindow(sessions, now, windowMs)

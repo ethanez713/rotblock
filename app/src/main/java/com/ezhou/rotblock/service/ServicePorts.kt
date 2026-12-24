@@ -75,7 +75,7 @@ interface WorkoutHooks {
 
 interface CaptureAccounting {
     fun sessionsForTarget(targetId: String, nowMs: Long): List<UsageSession>
-    fun sessionsForPolicy(policy: Policy, targetId: String, nowMs: Long): List<UsageSession>
+    fun sessionsForPolicy(policy: Policy, nowMs: Long): List<UsageSession>
     fun policiesCovering(targetId: String): List<Policy>
     fun pauseUntil(targetId: String): Long
     suspend fun pauseBudget(nowMs: Long): BudgetStatus?

@@ -69,6 +69,8 @@ data class Verdict(
     val frictionSeconds: Int = 0,
     /** The rule that asked for the wait, which is not always [governing] -- see [PolicyEngine]. */
     val frictionFrom: Policy? = null,
+    /** The target's own rule set the wait and the colour, so nothing around the target adds to them. */
+    val ownBehaviour: Boolean = false,
 )
 
 /**
@@ -252,6 +254,67 @@ object PolicyEngine {
             grayscale = grayscale,
             frictionSeconds = behaviour.frictionSeconds,
             frictionFrom = behaviour.frictionFrom,
+            ownBehaviour = behaviour.own,
+        )
+    }
+
+    /**
+     * What to do about the screen. [subjectId] is what the answer is about: the target in front, or
+     * the app it is shown inside when that app's rules are the ones holding it. The block screen's
+     * way out and its pause belong to the subject: leaving a site is no answer to a blocked browser.
+     */
+    data class ScreenVerdict(val verdict: Verdict, val subjectId: String)
+
+    /**
+     * [evaluateAll] for a page or a feed and for the app around it, each with its own groups and its
+     * own daily pool, strictest wins -- so a rule on a site can add to the browser's and never lift it.
+     *
+     * They are judged apart rather than as one list because a pool outranks every rule beside it, and
+     * a site's pool may not outrank the browser's block. The wait and the colour stay
+     * [MergeStrategy.OWN_WINS], with the app around the target one more fallback beside its groups.
+     *
+     * A pause reaches inward only: pausing a site opens it whatever holds the browser, or the pause
+     * would be spent on nothing, while pausing the browser leaves the site's own rules standing.
+     */
+    fun evaluateScreen(
+        targetId: String,
+        containerId: String?,
+        policiesCovering: (String) -> List<Policy>,
+        pausedUntil: (String) -> Long,
+        sessionsFor: (Policy) -> List<UsageSession>,
+        workoutUntilMs: Long?,
+        nowMs: Long,
+        dayStartHour: Int,
+        tz: TimeZone = TimeZone.getDefault(),
+    ): ScreenVerdict {
+        fun judge(id: String, pausedUntilMs: Long) = evaluateAll(
+            policiesCovering(id), sessionsFor, pausedUntilMs, workoutUntilMs, nowMs, dayStartHour, tz,
+        )
+        val inner = judge(targetId, pausedUntil(targetId))
+        if (containerId == null) return ScreenVerdict(inner, targetId)
+        val outer = judge(containerId, maxOf(pausedUntil(targetId), pausedUntil(containerId)))
+        val innerRule = inner.governing ?: return ScreenVerdict(outer, containerId)
+        val outerRule = outer.governing ?: return ScreenVerdict(inner, targetId)
+
+        val budget = foldBudget(
+            listOf(innerRule to inner.decision, outerRule to outer.decision),
+            soonest(inner.decision.recheckAtMs, outer.decision.recheckAtMs),
+        )
+        val onlyContainerPaused = (budget.decision as? Decision.Allow)?.pausedUntilMs != null &&
+            (inner.decision as? Decision.Allow)?.pausedUntilMs == null
+        val heldByContainer = budget.governing !== innerRule || onlyContainerPaused
+        val wait = if (inner.ownBehaviour || inner.frictionSeconds >= outer.frictionSeconds) inner else outer
+        return ScreenVerdict(
+            Verdict(
+                decision = budget.decision,
+                governing = budget.governing,
+                grayscale = budget.decision !is Decision.Blocked &&
+                    (inner.grayscale || (outer.grayscale && !inner.ownBehaviour)),
+                frictionSeconds = wait.frictionSeconds,
+                frictionFrom = wait.frictionFrom,
+                ownBehaviour = inner.ownBehaviour,
+            ),
+            if (heldByContainer) containerId else targetId,
         )
     }
 
@@ -332,7 +395,12 @@ object PolicyEngine {
     fun poolUsedMs(sessions: List<UsageSession>, dayStartMs: Long, nowMs: Long): Long =
         RollingQuota.usedInWindow(sessions.filter { it.countsTowardQuota }, nowMs, nowMs - dayStartMs)
 
-    private data class Behaviour(val grayscale: Boolean, val frictionSeconds: Int, val frictionFrom: Policy?)
+    private data class Behaviour(
+        val grayscale: Boolean,
+        val frictionSeconds: Int,
+        val frictionFrom: Policy?,
+        val own: Boolean,
+    )
 
     /**
      * The [MergeStrategy.OWN_WINS] fold: friction and greyscale belong to the target's own rule. When
@@ -352,7 +420,7 @@ object PolicyEngine {
             { it.takeIf { p -> p.frictionSeconds > 0 } },
             { gs -> gs.filter { it.frictionSeconds > 0 }.maxByOrNull { it.frictionSeconds } },
         )
-        return Behaviour(grayscale, frictionFrom?.frictionSeconds ?: 0, frictionFrom)
+        return Behaviour(grayscale, frictionFrom?.frictionSeconds ?: 0, frictionFrom, own = ownLive != null)
     }
 
     /**

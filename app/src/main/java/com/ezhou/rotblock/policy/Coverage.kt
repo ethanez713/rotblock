@@ -31,13 +31,27 @@ fun websiteMatchersOf(policies: List<Policy>): List<String> {
 }
 
 /**
- * The time [policy] charges for a visit to [targetId]. A group's usage is the union of its
- * members', which is why groups cost the ledger nothing: time is recorded against the target in
- * front, so a minute on one site counts for its own rule and for every group holding it, at once.
+ * The app a page or feed is shown inside, whose rules hold there as well. Null for an app, which is
+ * inside nothing.
  */
-fun UsageLedger.sessionsCharged(policy: Policy, targetId: String, nowMs: Long): List<UsageSession> =
-    if (policy.kind == TargetKind.GROUP) {
-        policy.chargedTargets.flatMap { sessionsFor(it, nowMs) }
-    } else {
-        sessionsFor(targetId, nowMs)
-    }
+fun containerOf(targetId: String, foregroundPackage: String?): String? = when (Policy.kindOf(targetId)) {
+    TargetKind.WEBSITE, TargetKind.FEED -> foregroundPackage?.let { Policy.targetId(TargetKind.APP, it) }
+    TargetKind.APP, TargetKind.GROUP, null -> null
+}
+
+/**
+ * What to enforce when a read finds [targetId]: that, or the app around it when only the app is
+ * covered. A feed is recognised whether or not a rule names it, and without this an app's rule would
+ * lapse for as long as its feed was open.
+ */
+fun enforceableTarget(targetId: String, containerId: String?, isCovered: (String) -> Boolean): String? =
+    listOfNotNull(targetId, containerId).firstOrNull(isCovered)
+
+/**
+ * The time [policy] is charged for. A group's usage is the union of its members', which is why
+ * groups cost the ledger nothing: time is recorded against the target in front, so a minute on one
+ * site counts for its own rule and for every group holding it, at once. A site and its browser in
+ * one group share sessions, which [com.ezhou.rotblock.quota.RollingQuota] counts once.
+ */
+fun UsageLedger.sessionsCharged(policy: Policy, nowMs: Long): List<UsageSession> =
+    policy.chargedTargets.flatMap { sessionsFor(it, nowMs) }

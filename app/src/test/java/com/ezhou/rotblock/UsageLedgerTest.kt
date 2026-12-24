@@ -18,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private const val REDDIT = "web:reddit.com"
+private const val BROWSER = "app:com.android.chrome"
 private const val YOUTUBE = "web:youtube.com"
 private const val NOW = 1_800_000_000_000L
 
@@ -126,5 +127,37 @@ class UsageLedgerTest {
         assertEquals(7_000L, ledger.sessionsFor(REDDIT, NOW + 7_000).single().durationMs)
         assertTrue(failures.isNotEmpty())
         assertEquals(emptyList<Job>(), job.children.toList())
+    }
+
+    @Test
+    fun `time on a page counts for the browser it is in, once each`() = runTest {
+        val ledger = ledger()
+        ledger.startSession(REDDIT, NOW, containerId = BROWSER)
+        assertEquals(listOf(UsageSession(NOW, NOW + 500)), ledger.sessionsFor(BROWSER, NOW + 500))
+
+        ledger.closeSession(NOW + 1_000)
+        ledger.startSession(BROWSER, NOW + 1_000)
+        ledger.closeSession(NOW + 3_000)
+        runCurrent()
+
+        assertEquals(listOf(UsageSession(NOW, NOW + 1_000)), ledger.sessionsFor(REDDIT, NOW + 3_000))
+        val inBrowser = listOf(UsageSession(NOW, NOW + 1_000), UsageSession(NOW + 1_000, NOW + 3_000))
+        assertEquals(inBrowser, ledger.sessionsFor(BROWSER, NOW + 3_000))
+
+        val restarted = ledger()
+        restarted.load(NOW + 3_000)
+        assertEquals(inBrowser, restarted.sessionsFor(BROWSER, NOW + 3_000))
+        assertEquals(2, dao.rows.size)
+    }
+
+    @Test
+    fun `a browser pause ending mid-visit starts charging the browser from there`() = runTest {
+        val ledger = ledger()
+        ledger.startSession(REDDIT, NOW)
+        ledger.startSession(REDDIT, NOW + 1_000, containerId = BROWSER)
+        ledger.closeSession(NOW + 2_000)
+
+        assertEquals(listOf(UsageSession(NOW + 1_000, NOW + 2_000)), ledger.sessionsFor(BROWSER, NOW + 2_000))
+        assertEquals(2_000L, ledger.sessionsFor(REDDIT, NOW + 2_000).sumOf { it.durationMs })
     }
 }

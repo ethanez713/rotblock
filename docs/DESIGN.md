@@ -51,8 +51,8 @@ The numbered nodes are evidence tiers, strongest first. They are not a pipe ever
 A feed whose view ids are on screen wins before any of the three. A read that cannot see answers
 `Unreadable` and leaves the current target alone. `AppOnly` is the only answer allowed to clear it.
 
-`PolicyEngine.evaluateAll` folds every policy covering that target — its own rule, and each group
-it belongs to — with the ledger sessions, the daily pool, and the pause and workout deadlines. The result is a
+`PolicyEngine.evaluateScreen` folds every policy covering that target — its own rule, each group
+it belongs to, and for a site or feed the rules on the app around it, strictest wins — with the ledger sessions, the daily pool, and the pause and workout deadlines. The result is a
 `Decision` plus `recheckAtMs`, the next time the answer could change with nobody touching the
 phone. The service arms one ticker for that deadline. A block draws the overlay. A deadline
 elapsing fires no event of its own; the next evaluation is what notices.

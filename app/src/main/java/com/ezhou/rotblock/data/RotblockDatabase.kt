@@ -85,6 +85,16 @@ private val MIGRATION_6_7 = object : Migration(6, 7) {
     }
 }
 
+/**
+ * Lets time on a page count for the browser it was in. Null on every row already recorded, so no app
+ * is charged for time that did not count for it when it was spent.
+ */
+private val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE usage_sessions ADD COLUMN containerId TEXT")
+    }
+}
+
 internal val MIGRATIONS = arrayOf(
     MIGRATION_1_2,
     MIGRATION_2_3,
@@ -92,6 +102,7 @@ internal val MIGRATIONS = arrayOf(
     MIGRATION_4_5,
     MIGRATION_5_6,
     MIGRATION_6_7,
+    MIGRATION_7_8,
 )
 
 @Database(
@@ -102,7 +113,7 @@ internal val MIGRATIONS = arrayOf(
         PendingChange::class,
         DailyUsage::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)

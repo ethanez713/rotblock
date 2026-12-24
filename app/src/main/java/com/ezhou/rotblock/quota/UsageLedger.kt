@@ -47,6 +47,7 @@ class UsageLedger(
         val targetId: String,
         val startMs: Long,
         val countsTowardQuota: Boolean,
+        val containerId: String?,
     ) {
         @Volatile var endMs: Long = startMs
         @Volatile var lastFlushMs: Long = startMs
@@ -61,15 +62,21 @@ class UsageLedger(
         val rows = dao.since(nowMs - USAGE_RETENTION_MS)
         closed.clear()
         for (row in rows) {
-            closed.getOrPut(row.targetId) { CopyOnWriteArrayList() }.add(row.toSession())
+            addClosed(row.targetId, row.containerId, row.toSession())
         }
     }
 
-    /** Closed sessions for a target, plus the in-progress one clipped at [nowMs]. */
+    private fun addClosed(targetId: String, containerId: String?, session: UsageSession) {
+        for (id in listOfNotNull(targetId, containerId)) {
+            closed.getOrPut(id) { CopyOnWriteArrayList() }.add(session)
+        }
+    }
+
+    /** Closed sessions for a target, those of the pages and feeds inside it included, plus the in-progress one clipped at [nowMs]. */
     fun sessionsFor(targetId: String, nowMs: Long): List<UsageSession> {
         val stored = closed[targetId].orEmpty()
         val o = open
-        if (o == null || o.targetId != targetId) return stored
+        if (o == null || (o.targetId != targetId && o.containerId != targetId)) return stored
         // The live session runs from its start up to now, regardless of how recently `touch` ran.
         return stored + UsageSession(o.startMs, maxOf(o.startMs, nowMs), o.countsTowardQuota)
     }
@@ -80,12 +87,24 @@ class UsageLedger(
      * [countsTowardQuota] is false while a pause is in effect: the visit still lands in the
      * ledger for the interstitial mirror, but [PolicyEngine.chargeable] drops it so a pause
      * cannot over-charge.
+     *
+     * [containerId] is the app [targetId] is shown inside, when this time is to count for it too.
      */
-    fun startSession(targetId: String, nowMs: Long, countsTowardQuota: Boolean = true) {
+    fun startSession(
+        targetId: String,
+        nowMs: Long,
+        countsTowardQuota: Boolean = true,
+        containerId: String? = null,
+    ) {
         val current = open
-        if (current?.targetId == targetId && current.countsTowardQuota == countsTowardQuota) return
+        if (current?.targetId == targetId &&
+            current.countsTowardQuota == countsTowardQuota &&
+            current.containerId == containerId
+        ) {
+            return
+        }
         closeSession(nowMs)
-        val o = Open(targetId, nowMs, countsTowardQuota)
+        val o = Open(targetId, nowMs, countsTowardQuota, containerId)
         open = o
         scope.launch {
             // A failed insert has to complete this too, or every later flush waits on it forever.
@@ -97,6 +116,7 @@ class UsageLedger(
                             startMs = nowMs,
                             endMs = nowMs,
                             countsTowardQuota = countsTowardQuota,
+                            containerId = containerId,
                         ),
                     )
                 },
@@ -120,8 +140,7 @@ class UsageLedger(
         val o = open ?: return
         open = null
         val endMs = maxOf(o.startMs, nowMs)
-        closed.getOrPut(o.targetId) { CopyOnWriteArrayList() }
-            .add(UsageSession(o.startMs, endMs, o.countsTowardQuota))
+        addClosed(o.targetId, o.containerId, UsageSession(o.startMs, endMs, o.countsTowardQuota))
         scope.launch { dao.updateEnd(o.rowId.await(), endMs) }
     }
 

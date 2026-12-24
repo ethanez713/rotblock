@@ -120,6 +120,15 @@ Then enable the service in Settings → Accessibility. On Samsung/One UI devices
 - Give a group a friction countdown and its member site none: opening the site must show the
   countdown once, named after the group, and waiting it out must not produce a second one from the
   site's own rule.
+- Give a browser a hard block and a site in it a quota: the site must be blocked, the screen must name
+  the browser and offer "Close this app". Pause the browser from there: the site must
+  open and count against its own quota. Then give the browser a quota instead: time on the site must move both bars.
+- Give a feed's app a quota and the feed no rule: the app's bar must keep moving while the feed is open.
+- In Setup → **Letting something through**, drag the loosening wait down: the slider must return to
+  the value in force with a waiting card under it, and Insights must log it. Cancel it. Drag it up
+  and it must land at once.
+- Add a rule with free daily time to an app a group covers: the rule must appear at once without the
+  free time, and the free time must be waiting on the Blocks screen.
 - Edit a group and remove a member: the change must go to the pending queue with a countdown, like
   any other loosening. Add one instead and it must land immediately. Rename the group and confirm
   its recorded blocks stay attached to it (Blocks → Most blocked keeps its count).

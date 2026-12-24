@@ -35,7 +35,11 @@ interface UsageDao {
     @Query("SELECT * FROM usage_sessions WHERE endMs >= :sinceMs ORDER BY startMs")
     suspend fun since(sinceMs: Long): List<UsageSessionEntity>
 
-    @Query("SELECT * FROM usage_sessions WHERE targetId = :targetId AND endMs >= :sinceMs ORDER BY startMs")
+    /** Time on [targetId], and on the pages and feeds inside it. */
+    @Query(
+        "SELECT * FROM usage_sessions WHERE (targetId = :targetId OR containerId = :targetId) " +
+            "AND endMs >= :sinceMs ORDER BY startMs",
+    )
     suspend fun forTargetSince(targetId: String, sinceMs: Long): List<UsageSessionEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

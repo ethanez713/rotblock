@@ -18,8 +18,8 @@ paths:
   `Settings.pausedTargets` (`targetId -> untilMs`): "this app" is one entry, "this group" is one per
   member target, so pausing a game never unblocks a social app. Enforcement folds them into one
   number per target — `PauseController.effectivePauseUntil(targetId)` is `max(global, scoped)` — and
-  the engine is unchanged, because `evaluateAll` is already per-target and takes a single pause
-  deadline. Every entry is a deadline compared to the clock like every other relaxation here, so an
+  `evaluateAll` takes that single deadline. A page inside a browser has two, one for each
+  (`groups.md`). Every entry is a deadline compared to the clock like every other relaxation here, so an
   entry in the past is simply ignored and nothing prunes it for correctness. Budget does not vary by
   scope: a pause is a pause, counted from `PAUSE_STARTED` the same way. Time spent during a pause
   still lands in the ledger so the interstitial mirror can tell the truth, tagged so it cannot
@@ -135,7 +135,8 @@ paths:
 - **The daily pool is a relaxation folded from the ledger, not a deadline.** `Policy.poolSeconds`
   on a target's own rule means the first N minutes of that target's countable usage since the day
   rolled over (`dayStartHour`, the same 4am as the pause budget) cannot be blocked by anything but a
-  workout — not a spent quota, not a group, not a hard block. Every visit drains it, not only time
+  workout — not a spent quota, not a group, not a hard block. The one limit is the app around a page or feed,
+  whose rules a site's pool does not reach (`groups.md`). Every visit drains it, not only time
   the rules would have refused, and pause time does not. Unlike a pause, pool time is charged to
   every covering quota (`Decision.Allowed(fromPool = true)` opens an ordinary counting session), so
   the rules resume afterwards knowing what was spent. It is stored usage folded against the clock,

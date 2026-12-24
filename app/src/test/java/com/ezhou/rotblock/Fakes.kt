@@ -83,7 +83,7 @@ class FakeUsageDao : UsageDao {
 
     override suspend fun since(sinceMs: Long) = rows.values.filter { it.endMs >= sinceMs }
     override suspend fun forTargetSince(targetId: String, sinceMs: Long) =
-        since(sinceMs).filter { it.targetId == targetId }
+        since(sinceMs).filter { it.targetId == targetId || it.containerId == targetId }
 
     override suspend fun insert(session: UsageSessionEntity): Long {
         insertFailure?.let { throw it }

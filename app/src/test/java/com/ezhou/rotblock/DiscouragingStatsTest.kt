@@ -74,6 +74,25 @@ class DiscouragingStatsFoldTest {
     }
 
     @Test
+    fun `time on a site is time in its browser, and is counted once in the total`() {
+        val now = at(31, 12)
+        val dayStarts = makeDayStarts(now)
+        val start = dayStarts.last() + HOUR
+        val result = foldStats(
+            targetId = "app:com.example.browser",
+            blockedTargetIds = setOf("app:com.example.browser", "web:example.com"),
+            sessions = listOf(
+                TargetSession("web:example.com", start, start + HOUR, containerId = "app:com.example.browser"),
+                session("app:com.example.browser", start + HOUR, start + 2 * HOUR),
+            ),
+            dayStarts = dayStarts,
+            nowMs = now,
+        )
+        assertEquals(2 * HOUR, result.thisTargetToday)
+        assertEquals(2 * HOUR, result.allBlockedToday)
+    }
+
+    @Test
     fun `session yesterday is not in today`() {
         val now = at(31, 12)
         val dayStarts = makeDayStarts(now)
