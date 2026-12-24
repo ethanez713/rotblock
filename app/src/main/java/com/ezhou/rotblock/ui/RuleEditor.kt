@@ -182,7 +182,8 @@ internal fun RuleEditor(
                 onChange = { seconds, text -> poolSeconds = seconds ?: 0; poolCustom = text },
             )
             Spacer(Modifier.height(8.dp))
-            Hint("Nothing blocks the first this-many minutes of the day. They still count toward the limit.")
+            Hint("Nothing blocks the first this-many minutes of the day. They still count toward the limit. " +
+                "Where a group already covers this, free time waits like any other loosening.")
         }
 
         Spacer(Modifier.height(20.dp))

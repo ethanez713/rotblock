@@ -43,6 +43,10 @@ class PendingChangeQueue(
      *
      * Judged against the policy as stored, not as the screen last saw it.
      *
+     * A rule whose only loosening is a pool over a group ([PolicyChange.opensPoolOverGroup]) lands
+     * without the pool, and the pool waits: holding back the whole rule would leave the target with
+     * less protection than was asked for.
+     *
      * Any queued change for the same target is dropped first: the newest intent wins, and a
      * strengthening edit should not leave an older weakening one waiting to undo it.
      */
@@ -52,51 +56,71 @@ class PendingChangeQueue(
         nowMs: Long = System.currentTimeMillis(),
     ): Outcome = editing.withLock {
         val old = policyDao.get(targetId)
-        val direction = PolicyChange.classify(old, new)
-        val description = PolicyChange.describe(old, new)
+        val opensPool = new != null && PolicyChange.opensPoolOverGroup(old, new, policyDao.getAll())
+        val direction = if (opensPool) ChangeDirection.WEAKENING else PolicyChange.classify(old, new)
 
         pendingDao.deleteForTarget(targetId)
 
         if (direction != ChangeDirection.WEAKENING) {
-            applyNow(old, new, nowMs)
-            // A rename is neither, and logging it as one would make the log claim a change to the
-            // rules that did not happen.
-            if (direction == ChangeDirection.STRENGTHENING) {
-                audit.record(
-                    if (old == null) AuditType.POLICY_CREATED else AuditType.POLICY_STRENGTHENED,
-                    targetId = targetId,
-                    detail = description,
-                )
-            }
+            applyAtOnce(old, new, direction, nowMs)
             return Outcome.AppliedNow
         }
 
         val delayMinutes = settings.current().weakeningDelayMinutes
         if (delayMinutes <= 0) {
             applyNow(old, new, nowMs)
-            audit.record(AuditType.WEAKENING_APPLIED, targetId = targetId, detail = description)
+            audit.record(AuditType.WEAKENING_APPLIED, targetId = targetId, detail = PolicyChange.describe(old, new))
             return Outcome.AppliedNow
+        }
+
+        if (new != null && opensPool) {
+            val withoutPool = new.copy(poolSeconds = 0)
+            val rest = PolicyChange.classify(old, withoutPool)
+            if (rest != ChangeDirection.WEAKENING) {
+                applyAtOnce(old, withoutPool, rest, nowMs)
+                return queue(withoutPool, new, delayMinutes, nowMs)
+            }
         }
 
         // The queue holds only what is being loosened. A name loosens nothing, and is not in there.
         if (old != null && new != null && new.label != old.label) {
             policyDao.upsert(old.copy(label = new.label, updatedAtMs = nowMs))
         }
+        queue(old, new, delayMinutes, nowMs)
+    }
 
+    private suspend fun applyAtOnce(old: Policy?, new: Policy?, direction: ChangeDirection, nowMs: Long) {
+        applyNow(old, new, nowMs)
+        // A rename is neither, and logging it as one would make the log claim a change to the
+        // rules that did not happen.
+        if (direction != ChangeDirection.STRENGTHENING) return
+        audit.record(
+            if (old == null) AuditType.POLICY_CREATED else AuditType.POLICY_STRENGTHENED,
+            targetId = (new ?: old)?.id,
+            detail = PolicyChange.describe(old, new),
+        )
+    }
+
+    private suspend fun queue(old: Policy?, new: Policy?, delayMinutes: Int, nowMs: Long): Outcome {
+        val description = PolicyChange.describe(old, new)
         val applyAtMs = nowMs + delayMinutes * 60_000L
         val change = if (new == null) {
-            PendingChange.deletion(targetId, applyAtMs, description, nowMs)
+            PendingChange.deletion(checkNotNull(old).id, applyAtMs, description, nowMs)
         } else {
             PendingChange.from(new, applyAtMs, description, nowMs)
         }
+        return park(change, delayMinutes)
+    }
+
+    private suspend fun park(change: PendingChange, delayMinutes: Int): Outcome {
         pendingDao.insert(change)
         audit.record(
             AuditType.WEAKENING_QUEUED,
-            targetId = targetId,
-            detail = "$description — takes effect in $delayMinutes min",
+            targetId = change.targetId,
+            detail = "${change.description} — takes effect in $delayMinutes min",
             durationSeconds = delayMinutes * 60,
         )
-        Outcome.Queued(applyAtMs, description)
+        return Outcome.Queued(change.applyAtMs, change.description)
     }
 
     /** Applies every queued change whose time has come. Safe to call as often as you like. */

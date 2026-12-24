@@ -30,6 +30,23 @@ private val REDDIT = Policy(
     updatedAtMs = 1L,
 )
 
+private val FEEDS = Policy(
+    id = "group:feeds",
+    kind = TargetKind.GROUP,
+    matcher = "feeds",
+    label = "Feeds",
+    members = listOf("app:com.example.video"),
+)
+
+private val VIDEO = Policy(
+    id = "app:com.example.video",
+    kind = TargetKind.APP,
+    matcher = "com.example.video",
+    label = "Video",
+    quotaSeconds = 300,
+    poolSeconds = 1200,
+)
+
 class PendingChangeQueueTest {
 
     private val policies = FakePolicyDao(REDDIT)
@@ -121,6 +138,59 @@ class PendingChangeQueueTest {
         settings.stored = settings.stored.copy(weakeningDelayMinutes = 0)
         assertEquals(Outcome.AppliedNow, queue.submit(REDDIT.id, REDDIT.copy(enabled = false), NOW))
         assertEquals(false, stored!!.enabled)
+        assertEquals(listOf(AuditType.WEAKENING_APPLIED), logged)
+    }
+
+    @Test
+    fun `a new rule's daily pool waits when a group already covers the target`() = runBlocking {
+        policies.upsert(FEEDS)
+        assertTrue(queue.submit(VIDEO.id, VIDEO, NOW) is Outcome.Queued)
+        assertEquals(VIDEO.copy(poolSeconds = 0, updatedAtMs = NOW), policies.rows[VIDEO.id])
+        assertEquals(listOf(AuditType.POLICY_CREATED, AuditType.WEAKENING_QUEUED), logged)
+
+        val dueAt = NOW + DELAY_MIN * MIN
+        queue.applyDue(dueAt - 1)
+        assertEquals(0, policies.rows.getValue(VIDEO.id).poolSeconds)
+        queue.applyDue(dueAt)
+        assertEquals(1200, policies.rows.getValue(VIDEO.id).poolSeconds)
+    }
+
+    @Test
+    fun `cancelling a new rule's pool keeps the rule`() = runBlocking {
+        policies.upsert(FEEDS)
+        queue.submit(VIDEO.id, VIDEO, NOW)
+        queue.cancel(pending.rows.single())
+        queue.applyDue(NOW + 10 * DELAY_MIN * MIN)
+        assertEquals(0, policies.rows.getValue(VIDEO.id).poolSeconds)
+    }
+
+    @Test
+    fun `switching a pooled rule back on under a group waits for the pool too`() = runBlocking {
+        policies.upsert(FEEDS)
+        policies.upsert(VIDEO.copy(enabled = false))
+        assertTrue(queue.submit(VIDEO.id, VIDEO, NOW) is Outcome.Queued)
+        assertEquals(true, policies.rows.getValue(VIDEO.id).enabled)
+        assertEquals(0, policies.rows.getValue(VIDEO.id).poolSeconds)
+
+        queue.applyDue(NOW + DELAY_MIN * MIN)
+        assertEquals(1200, policies.rows.getValue(VIDEO.id).poolSeconds)
+    }
+
+    @Test
+    fun `a pool no live group stands behind applies at once`() = runBlocking {
+        policies.upsert(FEEDS.copy(enabled = false))
+        policies.upsert(FEEDS.copy(id = "group:other", members = listOf(REDDIT.id)))
+        assertEquals(Outcome.AppliedNow, queue.submit(VIDEO.id, VIDEO, NOW))
+        assertEquals(1200, policies.rows.getValue(VIDEO.id).poolSeconds)
+        assertEquals(listOf(AuditType.POLICY_CREATED), logged)
+    }
+
+    @Test
+    fun `a new pool over a group is logged as a loosening when no delay is configured`() = runBlocking {
+        settings.stored = settings.stored.copy(weakeningDelayMinutes = 0)
+        policies.upsert(FEEDS)
+        assertEquals(Outcome.AppliedNow, queue.submit(VIDEO.id, VIDEO, NOW))
+        assertEquals(1200, policies.rows.getValue(VIDEO.id).poolSeconds)
         assertEquals(listOf(AuditType.WEAKENING_APPLIED), logged)
     }
 

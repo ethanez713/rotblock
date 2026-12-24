@@ -134,7 +134,8 @@ paths:
   the rules resume afterwards knowing what was spent. It is stored usage folded against the clock,
   so a crash can only hand pool time back the way it hands quota back. The pool running out is a
   silent deadline like every other and is in `recheckAtMs`. Groups never carry one, and a bigger pool
-  is a weakening that waits.
+  is a weakening that waits. So is a pool that arrives with a new or re-enabled rule on a target a
+  group covers: the rule lands at once without its pool, and the pool waits in the queue.
 - **Workout mode is the one *strengthening*, so its dangerous direction runs the opposite way.**
   Everything else here relaxes enforcement, and the failure to fear is a relaxation that never ends.
   This overrides enforcement, so the failure to fear is that it never *stops*: a phone left grey

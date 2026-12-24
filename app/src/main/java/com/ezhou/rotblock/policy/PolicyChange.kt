@@ -44,7 +44,7 @@ object PolicyChange {
 
     fun classify(old: Policy?, new: Policy?): ChangeDirection {
         if (old == null && new == null) return ChangeDirection.NEUTRAL
-        // Adding a rule where there was none can only tighten things.
+        // Adding a rule where there was none tightens things, apart from [opensPoolOverGroup].
         if (old == null) return ChangeDirection.STRENGTHENING
         // Removing a rule is the largest weakening available.
         if (new == null) return ChangeDirection.WEAKENING
@@ -85,6 +85,19 @@ object PolicyChange {
             hoursGained ||
             membersGained
         return if (strengthens) ChangeDirection.STRENGTHENING else ChangeDirection.NEUTRAL
+    }
+
+    /**
+     * Whether [new] brings a daily pool into force on a target one of [stored]'s groups covers.
+     *
+     * [classify] sees one rule and calls a new or re-enabled one a strengthening. The pool outranks
+     * every group, so on a target a group covers it opens what the group was keeping shut. Raising
+     * the pool of a rule already in force is not this case: [classify] weighs that on its own.
+     */
+    fun opensPoolOverGroup(old: Policy?, new: Policy, stored: List<Policy>): Boolean {
+        val comesIntoForce = new.enabled && old?.enabled != true
+        return comesIntoForce && new.poolSeconds > 0 &&
+            stored.any { it.kind == TargetKind.GROUP && it.enabled && new.id in it.members }
     }
 
     /** A short human description of an edit, for the queue UI and the audit log. */
