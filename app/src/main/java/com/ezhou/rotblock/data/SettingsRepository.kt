@@ -183,10 +183,13 @@ fun decodePausedTargets(text: String?): Map<String, Long> {
     return out
 }
 
-/** The part of settings that decides when a relaxation ends, apart from the DataStore holding it. */
+/** The part of settings that decides what gets relaxed and for how long, apart from the DataStore holding it. */
 interface RelaxationSettings {
     suspend fun current(): RotblockSettings
     suspend fun savePauses(pauses: PauseState)
+
+    /** For [PendingChangeQueue] alone: anything else that wrote a [Dial] would skip its wait. */
+    suspend fun saveDial(dial: Dial, value: Int)
 }
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
@@ -271,24 +274,16 @@ class SettingsRepository(context: Context) : RelaxationSettings {
         }
     }
 
-    suspend fun setCooldownSeconds(seconds: Int) {
-        store.edit { it[Keys.cooldownSeconds] = seconds.coerceIn(0, 600) }
+    override suspend fun saveDial(dial: Dial, value: Int) {
+        store.edit { it[keyOf(dial)] = value.coerceIn(dial.range) }
     }
 
-    suspend fun setMaxPausesPerDay(count: Int) {
-        store.edit { it[Keys.maxPausesPerDay] = count.coerceIn(0, 50) }
-    }
-
-    suspend fun setMaxPauseMinutesPerDay(minutes: Int) {
-        store.edit { it[Keys.maxPauseMinutesPerDay] = minutes.coerceIn(0, 24 * 60) }
-    }
-
-    suspend fun setDayStartHour(hour: Int) {
-        store.edit { it[Keys.dayStartHour] = hour.coerceIn(0, 23) }
-    }
-
-    suspend fun setWeakeningDelayMinutes(minutes: Int) {
-        store.edit { it[Keys.weakeningDelayMinutes] = minutes.coerceIn(0, 7 * 24 * 60) }
+    private fun keyOf(dial: Dial) = when (dial) {
+        Dial.PAUSE_COOLDOWN -> Keys.cooldownSeconds
+        Dial.PAUSES_PER_DAY -> Keys.maxPausesPerDay
+        Dial.PAUSE_MINUTES_PER_DAY -> Keys.maxPauseMinutesPerDay
+        Dial.DAY_START_HOUR -> Keys.dayStartHour
+        Dial.LOOSENING_DELAY -> Keys.weakeningDelayMinutes
     }
 
     suspend fun setBlocksSort(sort: PolicySort) {

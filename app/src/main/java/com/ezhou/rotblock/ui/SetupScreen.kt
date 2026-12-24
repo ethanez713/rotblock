@@ -91,7 +91,7 @@ fun SetupScreen(viewModel: RotblockViewModel, settings: RotblockSettings) {
         // cards above are the exception and stay open: they are the only part of this screen that
         // is ever urgent, and one that has to be opened to be seen is one nobody sees.
         Section("Letting something through", pauseSummary(settings)) {
-            LettingThroughControls(settings)
+            LettingThroughControls(settings, viewModel)
         }
         Section("The countdown readout", countdownSummary(settings)) {
             CountdownControls(settings)

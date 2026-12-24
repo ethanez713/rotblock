@@ -9,7 +9,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * The gate every policy edit goes through.
+ * The gate every policy edit, and every edit of a [Dial], goes through.
  *
  * Tightening the rules applies immediately. Loosening them is parked and applied later by
  * [applyDue]. That is fail-closed by construction: if [applyDue] never runs -- process killed,
@@ -89,6 +89,40 @@ class PendingChangeQueue(
         queue(old, new, delayMinutes, nowMs)
     }
 
+    /** Submits a new value for [dial], judged against the stored one like an edit of a rule. */
+    suspend fun submit(
+        dial: Dial,
+        value: Int,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Outcome = editing.withLock {
+        val stored = settings.current()
+        val old = dial.read(stored)
+        val new = value.coerceIn(dial.range)
+        val description = dial.describe(old, new)
+        val delayMinutes = stored.weakeningDelayMinutes
+
+        pendingDao.deleteForTarget(dial.id)
+
+        val direction = dial.classify(old, new)
+        if (direction == ChangeDirection.WEAKENING && delayMinutes > 0) {
+            val applyAtMs = nowMs + delayMinutes * 60_000L
+            return park(PendingChange.dial(dial, new, applyAtMs, description, nowMs), delayMinutes)
+        }
+        if (direction != ChangeDirection.NEUTRAL) {
+            settings.saveDial(dial, new)
+            audit.record(
+                if (direction == ChangeDirection.WEAKENING) {
+                    AuditType.WEAKENING_APPLIED
+                } else {
+                    AuditType.POLICY_STRENGTHENED
+                },
+                targetId = dial.id,
+                detail = description,
+            )
+        }
+        Outcome.AppliedNow
+    }
+
     private suspend fun applyAtOnce(old: Policy?, new: Policy?, direction: ChangeDirection, nowMs: Long) {
         applyNow(old, new, nowMs)
         // A rename is neither, and logging it as one would make the log claim a change to the
@@ -126,11 +160,10 @@ class PendingChangeQueue(
     /** Applies every queued change whose time has come. Safe to call as often as you like. */
     suspend fun applyDue(nowMs: Long = System.currentTimeMillis()): Unit = editing.withLock {
         for (change in pendingDao.due(nowMs)) {
-            val current = policyDao.get(change.targetId)
-            if (change.isDeletion) {
-                if (current != null) policyDao.delete(current)
-            } else if (current != null) {
-                policyDao.upsert(change.applyTo(current, nowMs))
+            if (change.settingValue != null) {
+                Dial.of(change.targetId)?.let { settings.saveDial(it, change.settingValue) }
+            } else {
+                applyToPolicy(change, nowMs)
             }
             pendingDao.delete(change.id)
             audit.record(
@@ -139,6 +172,11 @@ class PendingChangeQueue(
                 detail = change.description,
             )
         }
+    }
+
+    private suspend fun applyToPolicy(change: PendingChange, nowMs: Long) {
+        val current = policyDao.get(change.targetId) ?: return
+        if (change.isDeletion) policyDao.delete(current) else policyDao.upsert(change.applyTo(current, nowMs))
     }
 
     /** Cancelling a queued weakening keeps the stricter rule, so it takes effect immediately. */

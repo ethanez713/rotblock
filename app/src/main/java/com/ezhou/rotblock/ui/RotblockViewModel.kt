@@ -8,6 +8,7 @@ import com.ezhou.rotblock.Rotblock
 import com.ezhou.rotblock.audit.AuditEvent
 import com.ezhou.rotblock.audit.AuditType
 import com.ezhou.rotblock.browser.WebMatcher
+import com.ezhou.rotblock.data.Dial
 import com.ezhou.rotblock.data.PendingChange
 import com.ezhou.rotblock.data.PendingChangeQueue
 import com.ezhou.rotblock.data.RotblockSettings
@@ -242,7 +243,7 @@ class RotblockViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Every policy mutation goes through [PendingChangeQueue], which decides whether it lands now
+     * Every policy mutation, and every [Dial], goes through [PendingChangeQueue], which decides whether it lands now
      * or waits. Nothing in the UI writes to the policy table directly -- that is what keeps the
      * "loosening is delayed" rule from being bypassable by a screen someone forgot to route.
      */
@@ -301,6 +302,13 @@ class RotblockViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val stored = db.policyDao().get(policy.id) ?: return@launch
             submit(stored.id, stored.copy(enabled = enabled))
+        }
+    }
+
+    fun setDial(dial: Dial, value: Int) {
+        viewModelScope.launch {
+            queue.submit(dial, value)
+            refresh()
         }
     }
 

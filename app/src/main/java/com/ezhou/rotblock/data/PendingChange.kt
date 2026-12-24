@@ -12,7 +12,7 @@ import com.ezhou.rotblock.policy.Schedule
 import kotlinx.coroutines.flow.Flow
 
 /**
- * A policy edit that loosens the rules, parked until [applyAtMs].
+ * A loosening parked until [applyAtMs]: an edit of the rule on [targetId], or of the [Dial] it names.
  *
  * Fields are stored explicitly rather than as a serialised blob so the queue stays readable in a
  * database browser and needs no JSON dependency.
@@ -43,6 +43,8 @@ data class PendingChange(
      */
     @ColumnInfo(defaultValue = "")
     val members: List<String> = emptyList(),
+    /** Set only when [targetId] names a [Dial]; the rule's fields then mean nothing. */
+    val settingValue: Int? = null,
 ) {
     /** Applies this change's fields onto the policy as it stands now. */
     fun applyTo(current: Policy, nowMs: Long): Policy = current.copy(
@@ -73,6 +75,16 @@ data class PendingChange(
             schedule = target.schedule,
             members = target.members,
         )
+
+        fun dial(dial: Dial, value: Int, applyAtMs: Long, description: String, nowMs: Long) =
+            PendingChange(
+                targetId = dial.id,
+                createdAtMs = nowMs,
+                applyAtMs = applyAtMs,
+                description = description,
+                isDeletion = false,
+                settingValue = value,
+            )
 
         fun deletion(targetId: String, applyAtMs: Long, description: String, nowMs: Long) =
             PendingChange(

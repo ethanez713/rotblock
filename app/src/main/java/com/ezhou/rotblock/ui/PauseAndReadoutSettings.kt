@@ -7,15 +7,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ezhou.rotblock.Rotblock
+import com.ezhou.rotblock.data.Dial
 import com.ezhou.rotblock.data.RotblockSettings
 import com.ezhou.rotblock.setup.blocking
 import com.ezhou.rotblock.setup.canPostNotifications
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -28,76 +33,55 @@ import kotlinx.coroutines.launch
  * neither can switch blocking off for good.
  */
 @Composable
-internal fun LettingThroughControls(settings: RotblockSettings) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+internal fun LettingThroughControls(settings: RotblockSettings, viewModel: RotblockViewModel) {
+    val pending by viewModel.pendingChanges.collectAsStateWithLifecycle()
+
+    @Composable
+    fun DialRow(dial: Dial, shown: IntRange, steps: Int) {
+        val waiting = pending.firstOrNull { it.targetId == dial.id }
+        // Keyed on the waiting change as well as the value: queueing one leaves the value alone, and
+        // the slider would otherwise stay where it was dropped, showing a setting not in force.
+        key(waiting?.id) {
+            SliderRow(
+                label = dial.label,
+                value = dial.read(settings).toFloat(),
+                range = shown.first.toFloat()..shown.last.toFloat(),
+                steps = steps,
+                format = { dial.format(it.roundToInt()) },
+                onChange = { viewModel.setDial(dial, it.roundToInt()) },
+            )
+        }
+        if (waiting != null) {
+            val now = rememberNow()
+            LaunchedEffect(now >= waiting.applyAtMs) { if (now >= waiting.applyAtMs) viewModel.refresh() }
+            PendingChangeCard(waiting, now, onCancel = { viewModel.cancelPending(waiting) })
+        }
+    }
 
     Text(
-        "None of these can switch blocking off permanently — every pause still ends by itself.",
+        "None of these can switch blocking off permanently — every pause still ends by itself. " +
+            "Making one stricter applies at once. Making one looser, or moving the reset hour, " +
+            "waits like any other loosening.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Spacer(Modifier.height(12.dp))
 
-    SliderRow(
-        label = "Cooldown before a pause starts",
-        value = settings.cooldownSeconds.toFloat(),
-        range = 0f..120f,
-        steps = 11,
-        format = { if (it.toInt() == 0) "off" else "${it.toInt()}s" },
-        onChange = { scope.launch { Rotblock.settings(context).setCooldownSeconds(it.toInt()) } },
-    )
-    SliderRow(
-        label = "Pauses allowed per day",
-        value = settings.maxPausesPerDay.toFloat(),
-        range = 0f..10f,
-        steps = 9,
-        format = { if (it.toInt() == 0) "unlimited" else "${it.toInt()}" },
-        onChange = { scope.launch { Rotblock.settings(context).setMaxPausesPerDay(it.toInt()) } },
-    )
-    SliderRow(
-        label = "Pause minutes per day",
-        value = settings.maxPauseMinutesPerDay.toFloat(),
-        range = 0f..240f,
-        steps = 15,
-        format = { if (it.toInt() == 0) "unlimited" else "${it.toInt()} min" },
-        onChange = {
-            scope.launch { Rotblock.settings(context).setMaxPauseMinutesPerDay(it.toInt()) }
-        },
-    )
-    SliderRow(
-        label = "Day resets at",
-        value = settings.dayStartHour.toFloat(),
-        range = 0f..12f,
-        steps = 11,
-        format = { "${it.toInt()}:00" },
-        onChange = { scope.launch { Rotblock.settings(context).setDayStartHour(it.toInt()) } },
-    )
+    DialRow(Dial.PAUSE_COOLDOWN, shown = 0..120, steps = 11)
+    DialRow(Dial.PAUSES_PER_DAY, shown = 0..10, steps = 9)
+    DialRow(Dial.PAUSE_MINUTES_PER_DAY, shown = 0..240, steps = 15)
+    DialRow(Dial.DAY_START_HOUR, shown = 0..12, steps = 11)
 
     Spacer(Modifier.height(12.dp))
     Text(
         "How long an edit waits before it takes effect, when that edit makes a rule weaker — " +
-            "raising a limit, turning a block off, deleting it. Tightening a rule is never " +
-            "delayed. Set it to 0 to turn the wait off entirely.",
+            "raising a limit, turning a block off, deleting it — or loosens a setting above. " +
+            "Tightening is never delayed. Set it to 0 to turn the wait off entirely, once the " +
+            "current wait has passed.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    SliderRow(
-        label = "Wait before a loosening applies",
-        value = settings.weakeningDelayMinutes.toFloat(),
-        range = 0f..240f,
-        steps = 15,
-        format = {
-            when (val m = it.toInt()) {
-                0 -> "off"
-                in 1..59 -> "$m min"
-                else -> "${m / 60}h ${m % 60}m".removeSuffix(" 0m")
-            }
-        },
-        onChange = {
-            scope.launch { Rotblock.settings(context).setWeakeningDelayMinutes(it.toInt()) }
-        },
-    )
+    DialRow(Dial.LOOSENING_DELAY, shown = 0..240, steps = 15)
 }
 
 /**

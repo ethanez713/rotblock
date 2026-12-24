@@ -78,6 +78,22 @@ private val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
+/** Lets a queued change carry a setting. Null on every row already waiting, each an edit of a rule. */
+private val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE pending_changes ADD COLUMN settingValue INTEGER")
+    }
+}
+
+internal val MIGRATIONS = arrayOf(
+    MIGRATION_1_2,
+    MIGRATION_2_3,
+    MIGRATION_3_4,
+    MIGRATION_4_5,
+    MIGRATION_5_6,
+    MIGRATION_6_7,
+)
+
 @Database(
     entities = [
         Policy::class,
@@ -86,7 +102,7 @@ private val MIGRATION_5_6 = object : Migration(5, 6) {
         PendingChange::class,
         DailyUsage::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -108,7 +124,7 @@ abstract class RotblockDatabase : RoomDatabase() {
                 // No destructive migration: the audit log is the one thing in this app that is
                 // genuinely irreplaceable, so a schema mistake should fail loudly at build time
                 // rather than silently wipe months of history on the phone.
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(*MIGRATIONS)
                 .build()
     }
 }

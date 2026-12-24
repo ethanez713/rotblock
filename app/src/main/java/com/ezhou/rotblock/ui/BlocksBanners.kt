@@ -259,7 +259,7 @@ internal fun PendingChangeCard(
             Text(
                 if (change.applyAtMs > nowMs) {
                     "Takes effect in ${formatDuration(change.applyAtMs - nowMs)}. " +
-                        "The current rule stays on until then."
+                        "What is set now stays in force until then."
                 } else {
                     "Applying now."
                 },

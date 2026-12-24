@@ -59,8 +59,8 @@ elapsing fires no event of its own; the next evaluation is what notices.
 
 Room (`rotblock.db`) holds the policies, usage sessions, audit log, queued edits, and daily usage
 rows. The usage ledger is the in-memory cache the service reads, flushed through to
-`usage_sessions` so a quota survives a restart. `PendingChangeQueue` is the gate on edits: a
-strengthening applies immediately, a weakening is parked until its deadline, and `applyDue` runs
+`usage_sessions` so a quota survives a restart. `PendingChangeQueue` is the gate on edits, of rules and
+of the settings that decide how easy a pause or an edit is: a strengthening applies immediately, a weakening is parked until its deadline, and `applyDue` runs
 when the service or the UI next looks at policies. `DailyRollup` folds completed days of
 whole-phone usage into `daily_usage` from moments that are already awake — unlock, process start,
 a tile binding, Insights opening.

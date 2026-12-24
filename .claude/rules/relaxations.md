@@ -27,6 +27,13 @@ paths:
   and shows the count; only a global pause turns it off.
 - `PendingChangeQueue.applyDue()` is opportunistic, never alarm-driven. A queued weakening landing
   late is harmless; landing early is not.
+- **The settings that price a relaxation are relaxations themselves.** The loosening delay, the pause
+  cooldown, the pause budget and the reset hour are `Dial`s, and only `PendingChangeQueue` writes
+  one: a dial that loosened at once would undo the wait on every rule. A looser value waits at the
+  delay in force, a stricter one applies at once and drops whatever was waiting on that dial, and
+  both are logged. Every move of the reset hour is a loosening, because either direction can bring a
+  spent budget back early. A new setting that makes a pause or an edit easier to get belongs in
+  `Dial`, not in a setter of its own.
 - Losing accrued usage on a crash is fine (you get time back). Over-charging is not.
 - Emergency skip is **never denied**, only recorded loudly. Denying it drives the user back to
   disabling policies wholesale, which is the thing being prevented.

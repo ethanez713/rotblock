@@ -5,6 +5,7 @@ import com.ezhou.rotblock.audit.AuditLog
 import com.ezhou.rotblock.data.AuditDao
 import com.ezhou.rotblock.data.DailyUsage
 import com.ezhou.rotblock.data.DailyUsageDao
+import com.ezhou.rotblock.data.Dial
 import com.ezhou.rotblock.data.PendingChange
 import com.ezhou.rotblock.data.PendingChangeDao
 import com.ezhou.rotblock.data.PolicyDao
@@ -126,6 +127,16 @@ class FakeRelaxationSettings(var stored: RotblockSettings = RotblockSettings()) 
             pausedSinceMs = pauses.sinceMs,
             pausedTargetsSince = pauses.targetsSince,
         )
+    }
+
+    override suspend fun saveDial(dial: Dial, value: Int) {
+        stored = when (dial) {
+            Dial.PAUSE_COOLDOWN -> stored.copy(cooldownSeconds = value)
+            Dial.PAUSES_PER_DAY -> stored.copy(maxPausesPerDay = value)
+            Dial.PAUSE_MINUTES_PER_DAY -> stored.copy(maxPauseMinutesPerDay = value)
+            Dial.DAY_START_HOUR -> stored.copy(dayStartHour = value)
+            Dial.LOOSENING_DELAY -> stored.copy(weakeningDelayMinutes = value)
+        }
     }
 }
 
