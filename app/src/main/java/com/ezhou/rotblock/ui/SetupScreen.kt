@@ -99,10 +99,6 @@ fun SetupScreen(viewModel: RotblockViewModel, settings: RotblockSettings) {
         Section("Workout mode", workoutSummary(settings)) {
             WorkoutControls(settings, viewModel)
         }
-        Section(
-            "Finding a scrolled-away page",
-            if (settings.revealAddressBar) "On" else "Off",
-        ) { RevealControls(settings) }
         Section("Testing the block screen", blockTestSummary(settings)) {
             BlockScreenTestControls(context)
         }

@@ -146,29 +146,3 @@ internal fun CountdownControls(settings: RotblockSettings) {
         },
     )
 }
-
-/**
- * Off by default, unlike everything else this app infers a page from. [LinkConsensus] and
- * [PageSignature] only ever read what a page already shows; this instead taps the browser's own
- * toolbar-reveal control to try to bring a scrolled-away address bar back -- a real, user-visible
- * action on a page that might carry no rule at all, so it is opted into rather than assumed.
- */
-@Composable
-internal fun RevealControls(settings: RotblockSettings) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    Text(
-        "Some browsers hide the address bar once you scroll, which can leave a site untracked " +
-            "until you scroll back up. When this is on, rotblock will occasionally tap your " +
-            "browser's toolbar to bring the bar back and check where you are.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(8.dp))
-    ToggleRow(
-        label = "Tap to find the page",
-        checked = settings.revealAddressBar,
-        onChange = { scope.launch { Rotblock.settings(context).setRevealAddressBar(it) } },
-    )
-}
