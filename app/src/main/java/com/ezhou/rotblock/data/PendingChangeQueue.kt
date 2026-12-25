@@ -43,9 +43,9 @@ class PendingChangeQueue(
      *
      * Judged against the policy as stored, not as the screen last saw it.
      *
-     * A rule whose only loosening is a pool over a group ([PolicyChange.opensPoolOverGroup]) lands
-     * without the pool, and the pool waits: holding back the whole rule would leave the target with
-     * less protection than was asked for.
+     * A new rule whose only loosening is to undercut a group ([PolicyChange.undercutsGroups]) lands
+     * held to that group, and the difference waits: holding back the whole rule would leave the
+     * target with less protection than was asked for.
      *
      * Any queued change for the same target is dropped first: the newest intent wins, and a
      * strengthening edit should not leave an older weakening one waiting to undo it.
@@ -56,8 +56,9 @@ class PendingChangeQueue(
         nowMs: Long = System.currentTimeMillis(),
     ): Outcome = editing.withLock {
         val old = policyDao.get(targetId)
-        val opensPool = new != null && PolicyChange.opensPoolOverGroup(old, new, policyDao.getAll())
-        val direction = if (opensPool) ChangeDirection.WEAKENING else PolicyChange.classify(old, new)
+        val stored = policyDao.getAll()
+        val undercuts = new != null && PolicyChange.undercutsGroups(old, new, stored)
+        val direction = if (undercuts) ChangeDirection.WEAKENING else PolicyChange.classify(old, new)
 
         pendingDao.deleteForTarget(targetId)
 
@@ -73,12 +74,12 @@ class PendingChangeQueue(
             return Outcome.AppliedNow
         }
 
-        if (new != null && opensPool) {
-            val withoutPool = new.copy(poolSeconds = 0)
-            val rest = PolicyChange.classify(old, withoutPool)
+        if (new != null && undercuts && old?.enabled != true) {
+            val held = PolicyChange.heldToGroups(new, stored)
+            val rest = PolicyChange.classify(old, held)
             if (rest != ChangeDirection.WEAKENING) {
-                applyAtOnce(old, withoutPool, rest, nowMs)
-                return queue(withoutPool, new, delayMinutes, nowMs)
+                applyAtOnce(old, held, rest, nowMs)
+                return queue(held, new, delayMinutes, nowMs)
             }
         }
 

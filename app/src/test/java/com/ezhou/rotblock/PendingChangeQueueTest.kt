@@ -195,6 +195,38 @@ class PendingChangeQueueTest {
     }
 
     @Test
+    fun `a new rule keeps its group's wait and colour until the delay is over`() = runBlocking {
+        policies.upsert(FEEDS.copy(frictionSeconds = 20, grayscale = true))
+        val noWait = VIDEO.copy(poolSeconds = 0)
+        assertTrue(queue.submit(VIDEO.id, noWait, NOW) is Outcome.Queued)
+        val landed = policies.rows.getValue(VIDEO.id)
+        assertEquals("the limit it adds applies now", 300, landed.quotaSeconds)
+        assertEquals(20, landed.frictionSeconds)
+        assertEquals(true, landed.grayscale)
+
+        queue.applyDue(NOW + DELAY_MIN * MIN)
+        assertEquals(0, policies.rows.getValue(VIDEO.id).frictionSeconds)
+        assertEquals(false, policies.rows.getValue(VIDEO.id).grayscale)
+    }
+
+    @Test
+    fun `a new rule at least as strict as its group applies whole`() = runBlocking {
+        policies.upsert(FEEDS.copy(frictionSeconds = 20))
+        val strict = VIDEO.copy(poolSeconds = 0, frictionSeconds = 30, grayscale = true)
+        assertEquals(Outcome.AppliedNow, queue.submit(VIDEO.id, strict, NOW))
+        assertEquals(30, policies.rows.getValue(VIDEO.id).frictionSeconds)
+    }
+
+    @Test
+    fun `longer hours for a rule that undercuts its group wait`() = runBlocking {
+        val mornings = Schedule(listOf(TimeBlock(TimeBlock.WEEKDAYS, 6 * 60, 8 * 60)))
+        policies.upsert(FEEDS.copy(frictionSeconds = 20))
+        policies.upsert(VIDEO.copy(poolSeconds = 0, schedule = mornings))
+        assertTrue(queue.submit(VIDEO.id, VIDEO.copy(poolSeconds = 0), NOW) is Outcome.Queued)
+        assertEquals(mornings, policies.rows.getValue(VIDEO.id).schedule)
+    }
+
+    @Test
     fun `a change for a rule that is gone is dropped`() = runBlocking {
         queue.submit(REDDIT.id, REDDIT.copy(quotaSeconds = 600), NOW)
         policies.rows.clear()

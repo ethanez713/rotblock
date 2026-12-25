@@ -182,8 +182,7 @@ internal fun RuleEditor(
                 onChange = { seconds, text -> poolSeconds = seconds ?: 0; poolCustom = text },
             )
             Spacer(Modifier.height(8.dp))
-            Hint("Nothing blocks the first this-many minutes of the day. They still count toward the limit. " +
-                "Where a group already covers this, free time waits like any other loosening.")
+            Hint("Nothing blocks the first this-many minutes of the day. They still count toward the limit.")
         }
 
         Spacer(Modifier.height(20.dp))
@@ -223,9 +222,16 @@ internal fun RuleEditor(
             )
         }
 
-        if (existing != null) {
+        if (chosen.kind != TargetKind.GROUP || existing != null) {
             Spacer(Modifier.height(20.dp))
-            Hint("Loosening waits out the delay. Tightening applies now.")
+            Hint(
+                if (existing != null) {
+                    "Loosening waits out the delay. Tightening applies now."
+                } else {
+                    "If a group already covers this, free time, a shorter wait or keeping the colour " +
+                        "waits out the delay. The rest applies now."
+                },
+            )
         }
 
         // Said out loud rather than left to a greyed-out button, because the ways to reach it look

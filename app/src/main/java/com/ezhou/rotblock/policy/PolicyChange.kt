@@ -44,7 +44,7 @@ object PolicyChange {
 
     fun classify(old: Policy?, new: Policy?): ChangeDirection {
         if (old == null && new == null) return ChangeDirection.NEUTRAL
-        // Adding a rule where there was none tightens things, apart from [opensPoolOverGroup].
+        // Adding a rule where there was none tightens things, apart from [undercutsGroups].
         if (old == null) return ChangeDirection.STRENGTHENING
         // Removing a rule is the largest weakening available.
         if (new == null) return ChangeDirection.WEAKENING
@@ -88,16 +88,28 @@ object PolicyChange {
     }
 
     /**
-     * Whether [new] brings a daily pool into force on a target one of [stored]'s groups covers.
+     * Whether [new] comes into force, at any hour, asking for less than [stored]'s groups already do
+     * on its target.
      *
-     * [classify] sees one rule and calls a new or re-enabled one a strengthening. The pool outranks
-     * every group, so on a target a group covers it opens what the group was keeping shut. Raising
-     * the pool of a rule already in force is not this case: [classify] weighs that on its own.
+     * [classify] sees one rule and calls a new or re-enabled one a strengthening, or one with longer
+     * hours. But a target's own pool, wait and colour outrank its groups', so it can also lift what
+     * they were holding. An edit of a rule at hours it was already live is not this case: [classify]
+     * weighs that on its own.
      */
-    fun opensPoolOverGroup(old: Policy?, new: Policy, stored: List<Policy>): Boolean {
-        val comesIntoForce = new.enabled && old?.enabled != true
-        return comesIntoForce && new.poolSeconds > 0 &&
-            stored.any { it.kind == TargetKind.GROUP && it.enabled && new.id in it.members }
+    fun undercutsGroups(old: Policy?, new: Policy, stored: List<Policy>): Boolean {
+        val alreadyInForce = old?.enabled == true && old.schedule.coversAllOf(new.schedule)
+        return new.enabled && !alreadyInForce && heldToGroups(new, stored) != new
+    }
+
+    /** [policy] with no pool, and at least the wait and the colour drain, of the groups covering it. */
+    fun heldToGroups(policy: Policy, stored: List<Policy>): Policy {
+        val groups = stored.filter { it.kind == TargetKind.GROUP && it.enabled && policy.id in it.members }
+        if (groups.isEmpty()) return policy
+        return policy.copy(
+            poolSeconds = 0,
+            frictionSeconds = maxOf(policy.frictionSeconds, groups.maxOf { it.frictionSeconds }),
+            grayscale = policy.grayscale || groups.any { it.grayscale },
+        )
     }
 
     /** A short human description of an edit, for the queue UI and the audit log. */
