@@ -12,9 +12,10 @@ import com.ezhou.rotblock.audit.AuditEvent
 import com.ezhou.rotblock.policy.Decision
 import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.policy.PolicyEngine
-import com.ezhou.rotblock.policy.containerOf
 import com.ezhou.rotblock.policy.coverageByTarget
 import com.ezhou.rotblock.policy.sessionsCharged
+import com.ezhou.rotblock.policy.surroundingsOf
+import com.ezhou.rotblock.policy.websiteMatchersOf
 import com.ezhou.rotblock.service.EnforcementStatus
 import com.ezhou.rotblock.service.KEY_DOWN_SINCE
 import com.ezhou.rotblock.service.KEY_LAST_ALIVE
@@ -82,12 +83,13 @@ object Diagnostics {
         val sessions = targetId?.let { ledger.sessionsFor(it, now) }.orEmpty()
         val decision = targetId?.let { id ->
             val covering = coverageByTarget(policies.filter { it.enabled })
+            val websiteMatchers = websiteMatchersOf(policies)
             val screen = PolicyEngine.evaluateScreen(
                 targetId = id,
-                containerId = containerOf(id, outage.visitPackage),
+                surroundings = surroundingsOf(id, outage.visitPackage, websiteMatchers),
                 policiesCovering = { covering[it].orEmpty() },
                 pausedUntil = pause::effectivePauseUntil,
-                sessionsFor = { ledger.sessionsCharged(it, now) },
+                sessionsFor = { ledger.sessionsCharged(it, websiteMatchers, now) },
                 workoutUntilMs = WorkoutMode.overrideUntilMs(outage.visitPackage, now),
                 nowMs = now,
                 dayStartHour = settings.dayStartHour,

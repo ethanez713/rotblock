@@ -260,25 +260,27 @@ object PolicyEngine {
 
     /**
      * What to do about the screen. [subjectId] is what the answer is about: the target in front, or
-     * the app it is shown inside when that app's rules are the ones holding it. The block screen's
+     * whichever of its surroundings holds it. The block screen's
      * way out and its pause belong to the subject: leaving a site is no answer to a blocked browser.
      */
     data class ScreenVerdict(val verdict: Verdict, val subjectId: String)
 
     /**
-     * [evaluateAll] for a page or a feed and for the app around it, each with its own groups and its
-     * own daily pool, strictest wins -- so a rule on a site can add to the browser's and never lift it.
+     * [evaluateAll] for a page or a feed and for each of its [surroundings] from the inside out: the
+     * wider sites it is part of, then the app it is in. Each has its own groups and its own daily
+     * pool, strictest wins -- so a rule on a site can add to the browser's and never lift it.
      *
      * They are judged apart rather than as one list because a pool outranks every rule beside it, and
-     * a site's pool may not outrank the browser's block. The wait and the colour stay
-     * [MergeStrategy.OWN_WINS], with the app around the target one more fallback beside its groups.
+     * a site's pool may not outrank the browser's block. Between two sites the wait and the colour are
+     * strictest-wins as well; against the app they stay [MergeStrategy.OWN_WINS], with the app one
+     * more fallback beside the target's groups.
      *
      * A pause reaches inward only: pausing a site opens it whatever holds the browser, or the pause
      * would be spent on nothing, while pausing the browser leaves the site's own rules standing.
      */
     fun evaluateScreen(
         targetId: String,
-        containerId: String?,
+        surroundings: List<String>,
         policiesCovering: (String) -> List<Policy>,
         pausedUntil: (String) -> Long,
         sessionsFor: (Policy) -> List<UsageSession>,
@@ -287,34 +289,44 @@ object PolicyEngine {
         dayStartHour: Int,
         tz: TimeZone = TimeZone.getDefault(),
     ): ScreenVerdict {
-        fun judge(id: String, pausedUntilMs: Long) = evaluateAll(
-            policiesCovering(id), sessionsFor, pausedUntilMs, workoutUntilMs, nowMs, dayStartHour, tz,
-        )
-        val inner = judge(targetId, pausedUntil(targetId))
-        if (containerId == null) return ScreenVerdict(inner, targetId)
-        val outer = judge(containerId, maxOf(pausedUntil(targetId), pausedUntil(containerId)))
-        val innerRule = inner.governing ?: return ScreenVerdict(outer, containerId)
-        val outerRule = outer.governing ?: return ScreenVerdict(inner, targetId)
+        var pausedUntilMs = 0L
+        return (listOf(targetId) + surroundings)
+            .map { id ->
+                pausedUntilMs = maxOf(pausedUntilMs, pausedUntil(id))
+                val verdict = evaluateAll(
+                    policiesCovering(id), sessionsFor, pausedUntilMs, workoutUntilMs, nowMs, dayStartHour, tz,
+                )
+                ScreenVerdict(verdict, id)
+            }
+            .reduce(::foldInto)
+    }
+
+    /** The answer for something inside something else. [inner]'s wait and colour outrank only an app's. */
+    private fun foldInto(inner: ScreenVerdict, outer: ScreenVerdict): ScreenVerdict {
+        val innerRule = inner.verdict.governing ?: return outer
+        val outerRule = outer.verdict.governing ?: return inner
+        val (innerDecision, outerDecision) = inner.verdict.decision to outer.verdict.decision
 
         val budget = foldBudget(
-            listOf(innerRule to inner.decision, outerRule to outer.decision),
-            soonest(inner.decision.recheckAtMs, outer.decision.recheckAtMs),
+            listOf(innerRule to innerDecision, outerRule to outerDecision),
+            soonest(innerDecision.recheckAtMs, outerDecision.recheckAtMs),
         )
-        val onlyContainerPaused = (budget.decision as? Decision.Allow)?.pausedUntilMs != null &&
-            (inner.decision as? Decision.Allow)?.pausedUntilMs == null
-        val heldByContainer = budget.governing !== innerRule || onlyContainerPaused
-        val wait = if (inner.ownBehaviour || inner.frictionSeconds >= outer.frictionSeconds) inner else outer
+        val onlyOuterPaused = (budget.decision as? Decision.Allow)?.pausedUntilMs != null &&
+            (innerDecision as? Decision.Allow)?.pausedUntilMs == null
+        val heldByOuter = budget.governing !== innerRule || onlyOuterPaused
+        val innerDecides = inner.verdict.ownBehaviour && Policy.kindOf(outer.subjectId) == TargetKind.APP
+        val wait = if (innerDecides || inner.verdict.frictionSeconds >= outer.verdict.frictionSeconds) inner else outer
         return ScreenVerdict(
             Verdict(
                 decision = budget.decision,
                 governing = budget.governing,
                 grayscale = budget.decision !is Decision.Blocked &&
-                    (inner.grayscale || (outer.grayscale && !inner.ownBehaviour)),
-                frictionSeconds = wait.frictionSeconds,
-                frictionFrom = wait.frictionFrom,
-                ownBehaviour = inner.ownBehaviour,
+                    (inner.verdict.grayscale || (outer.verdict.grayscale && !innerDecides)),
+                frictionSeconds = wait.verdict.frictionSeconds,
+                frictionFrom = wait.verdict.frictionFrom,
+                ownBehaviour = inner.verdict.ownBehaviour || outer.verdict.ownBehaviour,
             ),
-            if (heldByContainer) containerId else targetId,
+            if (heldByOuter) outer.subjectId else inner.subjectId,
         )
     }
 

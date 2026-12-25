@@ -10,6 +10,9 @@ import com.ezhou.rotblock.policy.TimeBlock
 import com.ezhou.rotblock.policy.containerOf
 import com.ezhou.rotblock.policy.coverageByTarget
 import com.ezhou.rotblock.policy.enforceableTarget
+import com.ezhou.rotblock.policy.surroundingsOf
+import com.ezhou.rotblock.policy.targetsCharged
+import com.ezhou.rotblock.policy.websiteMatchersOf
 import com.ezhou.rotblock.quota.UsageSession
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
@@ -24,6 +27,7 @@ private const val HOUR = 60 * MIN
 /** Noon UTC, a Friday. */
 private const val NOON = 1_800_014_400_000L
 private const val SITE = "web:reddit.com"
+private const val PART = "web:reddit.com/r/aww"
 private const val BROWSER_PKG = "com.android.chrome"
 private const val BROWSER = "app:$BROWSER_PKG"
 
@@ -57,6 +61,7 @@ private val MORNING = Schedule(listOf(TimeBlock(TimeBlock.WEEKDAYS or TimeBlock.
 class ScreenVerdictTest {
 
     private val siteUse = mutableListOf<UsageSession>()
+    private val partUse = mutableListOf<UsageSession>()
     private val browserUse = mutableListOf<UsageSession>()
 
     private fun judge(
@@ -66,14 +71,16 @@ class ScreenVerdictTest {
         targetId: String = SITE,
     ): PolicyEngine.ScreenVerdict {
         val covering = coverageByTarget(policies.filter { it.enabled })
+        val websiteMatchers = websiteMatchersOf(policies.toList())
         return PolicyEngine.evaluateScreen(
             targetId = targetId,
-            containerId = containerOf(targetId, BROWSER_PKG),
+            surroundings = surroundingsOf(targetId, BROWSER_PKG, websiteMatchers),
             policiesCovering = { covering[it].orEmpty() },
             pausedUntil = { paused[it] ?: 0L },
             sessionsFor = { policy ->
-                policy.chargedTargets.flatMap {
+                targetsCharged(policy, websiteMatchers).flatMap {
                     when (it) {
+                        PART -> partUse
                         SITE -> siteUse
                         BROWSER -> siteUse + browserUse
                         else -> emptyList()
@@ -191,6 +198,49 @@ class ScreenVerdictTest {
         val v = judge(rule(SITE, schedule = MORNING), rule(BROWSER), paused = mapOf(BROWSER to until))
         assertEquals(until, (v.decision as Decision.Allow).pausedUntilMs)
         assertEquals(BROWSER, v.subjectId)
+    }
+
+    @Test
+    fun `a mild rule on part of a site does not lift the block on the whole of it`() {
+        val v = judge(rule(PART, quotaMinutes = 30, poolMinutes = 20), rule(SITE), targetId = PART)
+        assertEquals(BlockReason.HARD_BLOCK, (v.decision as Decision.Blocked).reason)
+        assertEquals("the pause on offer is the site's", SITE, v.subjectId)
+    }
+
+    @Test
+    fun `a block on part of a site stands inside a mild one, and only there`() {
+        val rules = arrayOf(rule(PART), rule(SITE, quotaMinutes = 30))
+        assertEquals(PART, judge(*rules, targetId = PART).subjectId)
+        assertTrue(judge(*rules, targetId = PART).decision is Decision.Blocked)
+        assertTrue(judge(*rules, targetId = SITE).decision is Decision.Allowed)
+    }
+
+    @Test
+    fun `time on part of a site is charged to the whole of it, not the other way round`() {
+        partUse += minutesAgo(from = 30, length = 10)
+        siteUse += minutesAgo(from = 15, length = 5)
+        val rules = arrayOf(rule(PART, quotaMinutes = 40), rule(SITE, quotaMinutes = 30))
+        assertEquals(15 * MIN, (judge(*rules, targetId = SITE).decision as Decision.Allowed).remainingMs)
+        assertEquals(15 * MIN, (judge(*rules, targetId = PART).decision as Decision.Allowed).remainingMs)
+        assertEquals(30 * MIN, (judge(rules[0], targetId = PART).decision as Decision.Allowed).remainingMs)
+    }
+
+    @Test
+    fun `between a site and part of it the longer wait and the drained colour win`() {
+        val strict = rule(SITE, quotaMinutes = 30, frictionSeconds = 20, grayscale = true)
+        val v = judge(rule(PART, quotaMinutes = 30, frictionSeconds = 3), strict, targetId = PART).verdict
+        assertEquals(20, v.frictionSeconds)
+        assertTrue(v.grayscale)
+    }
+
+    @Test
+    fun `pausing the whole site leaves the block on part of it, and pausing the part opens it`() {
+        val until = NOON + 10 * MIN
+        val rules = arrayOf(rule(PART), rule(SITE), rule(BROWSER))
+        assertEquals(PART, judge(*rules, paused = mapOf(SITE to until), targetId = PART).subjectId)
+        val opened = judge(*rules, paused = mapOf(PART to until), targetId = PART)
+        assertEquals(until, (opened.decision as Decision.Allow).pausedUntilMs)
+        assertEquals(until, (judge(*rules, paused = mapOf(SITE to until)).decision as Decision.Allow).pausedUntilMs)
     }
 
     @Test

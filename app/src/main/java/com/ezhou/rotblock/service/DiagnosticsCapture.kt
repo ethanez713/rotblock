@@ -33,7 +33,7 @@ import com.ezhou.rotblock.diag.toPolicySnapshot
 import com.ezhou.rotblock.pause.BudgetStatus
 import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.policy.PolicyEngine
-import com.ezhou.rotblock.policy.containerOf
+import com.ezhou.rotblock.policy.surroundingsOf
 import com.ezhou.rotblock.quota.UsageSession
 import com.ezhou.rotblock.setup.gatherSetupFacts
 import com.ezhou.rotblock.setup.requirementsFor
@@ -140,8 +140,8 @@ internal class DiagnosticsCapture(
         val appInfo = gatherAppInfo(context)
         val targetId = state.currentTargetId
         val sessions = targetId?.let { sessionsForTarget(it, now) }.orEmpty()
-        val containerId = targetId?.let { containerOf(it, state.currentPackage) }
-        val covering = listOfNotNull(targetId, containerId).flatMap { policiesCovering(it) }.distinct()
+        val surroundings = targetId?.let { surroundingsOf(it, state.currentPackage, state.websiteMatchers) }.orEmpty()
+        val covering = (listOfNotNull(targetId) + surroundings).flatMap { policiesCovering(it) }.distinct()
         // The same question evaluateAndEnforce asked, over the same rules. A capture that folded
         // only the target's own rule would show a website allowed while the phone in the user's
         // hand was blocked by a group or by the browser's rule -- a capture of a different
@@ -149,7 +149,7 @@ internal class DiagnosticsCapture(
         val verdict = targetId?.let { id ->
             PolicyEngine.evaluateScreen(
                 targetId = id,
-                containerId = containerId,
+                surroundings = surroundings,
                 policiesCovering = ::policiesCovering,
                 pausedUntil = ::pauseUntil,
                 sessionsFor = { sessionsForPolicy(it, now) },

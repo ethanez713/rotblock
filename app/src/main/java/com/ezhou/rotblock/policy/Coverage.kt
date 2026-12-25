@@ -1,5 +1,6 @@
 package com.ezhou.rotblock.policy
 
+import com.ezhou.rotblock.browser.WebMatcher
 import com.ezhou.rotblock.quota.UsageLedger
 import com.ezhou.rotblock.quota.UsageSession
 
@@ -31,6 +32,20 @@ fun websiteMatchersOf(policies: List<Policy>): List<String> {
 }
 
 /**
+ * The other site rules among [websiteMatchers] that hold everywhere [targetId] does, narrowest first:
+ * `youtube.com` for `web:youtube.com/shorts`.
+ */
+fun sitesAround(targetId: String, websiteMatchers: List<String>): List<String> {
+    if (Policy.kindOf(targetId) != TargetKind.WEBSITE) return emptyList()
+    val site = targetId.removePrefix(Policy.targetId(TargetKind.WEBSITE, ""))
+    return WebMatcher.around(site, websiteMatchers).map { Policy.targetId(TargetKind.WEBSITE, it) }
+}
+
+/** Everything whose rules hold on [targetId] as well as its own, from the inside out. */
+fun surroundingsOf(targetId: String, foregroundPackage: String?, websiteMatchers: List<String>): List<String> =
+    sitesAround(targetId, websiteMatchers) + listOfNotNull(containerOf(targetId, foregroundPackage))
+
+/**
  * The app a page or feed is shown inside, whose rules hold there as well. Null for an app, which is
  * inside nothing.
  */
@@ -53,5 +68,13 @@ fun enforceableTarget(targetId: String, containerId: String?, isCovered: (String
  * site counts for its own rule and for every group holding it, at once. A site and its browser in
  * one group share sessions, which [com.ezhou.rotblock.quota.RollingQuota] counts once.
  */
-fun UsageLedger.sessionsCharged(policy: Policy, nowMs: Long): List<UsageSession> =
-    policy.chargedTargets.flatMap { sessionsFor(it, nowMs) }
+fun UsageLedger.sessionsCharged(policy: Policy, websiteMatchers: List<String>, nowMs: Long): List<UsageSession> =
+    targetsCharged(policy, websiteMatchers).flatMap { sessionsFor(it, nowMs) }
+
+/** [Policy.chargedTargets] and the narrower sites inside them, whose time is recorded under their own ids. */
+fun targetsCharged(policy: Policy, websiteMatchers: List<String>): Set<String> {
+    val charged = policy.chargedTargets.toSet()
+    if (charged.none { Policy.kindOf(it) == TargetKind.WEBSITE }) return charged
+    return charged + websiteMatchers.map { Policy.targetId(TargetKind.WEBSITE, it) }
+        .filter { site -> sitesAround(site, websiteMatchers).any { it in charged } }
+}

@@ -33,6 +33,8 @@ import com.ezhou.rotblock.policy.containerOf
 import com.ezhou.rotblock.policy.coverageByTarget
 import com.ezhou.rotblock.policy.enforceableTarget
 import com.ezhou.rotblock.policy.sessionsCharged
+import com.ezhou.rotblock.policy.sitesAround
+import com.ezhou.rotblock.policy.surroundingsOf
 import com.ezhou.rotblock.policy.websiteMatchersOf
 import com.ezhou.rotblock.quota.UsageLedger
 import com.ezhou.rotblock.quota.UsageSession
@@ -488,7 +490,7 @@ class RotblockAccessibilityService : AccessibilityService() {
         )
         val accounting = object : CaptureAccounting {
             override fun sessionsForTarget(targetId: String, nowMs: Long) = ledger.sessionsFor(targetId, nowMs)
-            override fun sessionsForPolicy(policy: Policy, nowMs: Long) = ledger.sessionsCharged(policy, nowMs)
+            override fun sessionsForPolicy(policy: Policy, nowMs: Long) = ledger.sessionsCharged(policy, websiteMatchers, nowMs)
             override fun policiesCovering(targetId: String) = enabledPoliciesCovering(targetId)
             override fun pauseUntil(targetId: String) = pause.effectivePauseUntil(targetId)
             override suspend fun pauseBudget(nowMs: Long) = pause.budgetStatus(nowMs)
@@ -1225,7 +1227,8 @@ class RotblockAccessibilityService : AccessibilityService() {
 
     private fun evaluateAndEnforceInner(targetId: String, nowMs: Long) {
         val containerId = containerOf(targetId, currentPackage)
-        val covering = listOfNotNull(targetId, containerId).flatMap { enabledPoliciesCovering(it) }.distinct()
+        val surroundings = surroundingsOf(targetId, currentPackage, websiteMatchers)
+        val covering = (listOf(targetId) + surroundings).flatMap { enabledPoliciesCovering(it) }.distinct()
         if (covering.isEmpty()) return
         // The cap lapsing fires no onChanged of its own, and a held target reaches this function
         // far more often than the no-target tick path does -- so a workout ending mid-visit on a
@@ -1237,13 +1240,13 @@ class RotblockAccessibilityService : AccessibilityService() {
         ledger.touch(nowMs)
         val screen = PolicyEngine.evaluateScreen(
             targetId = targetId,
-            containerId = containerId,
+            surroundings = surroundings,
             policiesCovering = ::enabledPoliciesCovering,
             // The later of the global pause and the id's own scoped pause. A scoped pause
             // relaxes only the app it names, so the game you paused unblocks while a social app
             // covered by another rule stays blocked. See [PauseController.effectivePauseUntil].
             pausedUntil = pause::effectivePauseUntil,
-            sessionsFor = { ledger.sessionsCharged(it, nowMs) },
+            sessionsFor = { ledger.sessionsCharged(it, websiteMatchers, nowMs) },
             // Asked about the app in front rather than about the workout, so an allowed app falls
             // through to its own rules with no override in the fold. For a website target that is
             // the browser, which is the app you would have to have allowed.
@@ -1315,7 +1318,12 @@ class RotblockAccessibilityService : AccessibilityService() {
                     enforcementUi.hideCountdown()
                     EnforcementStatus.note("$targetId: not charging, one of our screens is up")
                 } else {
-                    ledger.startSession(targetId, nowMs, containerId = chargedContainerId)
+                    // A wider site's rule adds up the time on this one, so its pause has to spare both.
+                    val siteAroundPaused = sitesAround(targetId, websiteMatchers)
+                        .any { pause.effectivePauseUntil(it) > nowMs }
+                    ledger.startSession(
+                        targetId, nowMs, countsTowardQuota = !siteAroundPaused, containerId = chargedContainerId,
+                    )
                     // A pause elapsing into accrual on the same target fires no target change, so
                     // the squircle would otherwise linger next to the ring. It is not a pause any more.
                     enforcementUi.hidePauseCountdown()

@@ -163,6 +163,18 @@ class WebMatcherSpecificityTest {
     }
 
     @Test
+    fun `the rules around a site are the ones holding on all of it, narrowest first`() {
+        val rules = listOf("reddit.com", "old.reddit.com", "old.reddit.com/r/all", "kw:reddit", "youtube.com", "kw:nsfw")
+        assertEquals(
+            listOf("kw:reddit", "old.reddit.com", "reddit.com"),
+            WebMatcher.around("old.reddit.com/r/all", rules),
+        )
+        assertEquals(listOf("kw:reddit"), WebMatcher.around("reddit.com", rules))
+        assertEquals(emptyList<String>(), WebMatcher.around("youtube.com", rules))
+        assertEquals("a word says nothing about where", emptyList<String>(), WebMatcher.around("kw:reddit", rules))
+    }
+
+    @Test
     fun `a narrower rule that does not apply never displaces one that does`() {
         assertEquals("youtube.com", winner("youtube.com/watch?v=a", "youtube.com", "youtube.com/shorts"))
         assertNull(winner("wikipedia.org", "youtube.com", "kw:nsfw"))

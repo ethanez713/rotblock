@@ -90,10 +90,19 @@ object WebMatcher {
      *
      * A page gets one target, so `youtube.com` and `youtube.com/shorts` compete for a Short, and
      * the answer has to be the rule written about Shorts whatever order they are stored in. A path
-     * is narrower than a keyword, a keyword than a host, and within each the longer one wins.
+     * is narrower than a keyword, a keyword than a host, and within each the longer one wins. This
+     * only names the page: the wider rules [around] it hold there too.
      */
     fun mostSpecific(url: ParsedUrl, matchers: List<String>): String? =
         matchers.filter { matches(url, it) }.maxWithOrNull(BY_SPECIFICITY)
+
+    /** The others of [matchers] that apply to every page [rule] does, narrowest first. */
+    fun around(rule: String, matchers: List<String>): List<String> {
+        val site = canonicalRule(rule)
+        if (site.startsWith(KEYWORD_PREFIX)) return emptyList()
+        val page = split(site)
+        return matchers.filter { canonicalRule(it) != site && matches(page, it) }.sortedWith(BY_SPECIFICITY.reversed())
+    }
 
     private val BY_SPECIFICITY = compareBy<String>(
         { canonicalRule(it).let { rule -> if (rule.startsWith(KEYWORD_PREFIX)) 1 else if ('/' in rule) 2 else 0 } },

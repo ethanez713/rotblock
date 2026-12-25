@@ -35,6 +35,8 @@ import com.ezhou.rotblock.policy.Policy
 import com.ezhou.rotblock.policy.PolicyEngine
 import com.ezhou.rotblock.policy.PolicySort
 import com.ezhou.rotblock.policy.TargetKind
+import com.ezhou.rotblock.policy.targetsCharged
+import com.ezhou.rotblock.policy.websiteMatchersOf
 import com.ezhou.rotblock.quota.RollingQuota
 import com.ezhou.rotblock.quota.USAGE_RETENTION_MS
 import com.ezhou.rotblock.workout.WorkoutMode
@@ -188,8 +190,9 @@ class RotblockViewModel(app: Application) : AndroidViewModel(app) {
             val since = now - USAGE_RETENTION_MS
             val events = db.auditDao().since(since)
             val all = db.policyDao().getAll()
+            val websiteMatchers = websiteMatchersOf(all)
             _ruleEffects.value = all.associate { p ->
-                val sessions = p.chargedTargets
+                val sessions = targetsCharged(p, websiteMatchers)
                     .flatMap { db.usageDao().forTargetSince(it, since) }
                     .distinctBy { it.id }
                     .map { it.toSession() }
@@ -210,6 +213,7 @@ class RotblockViewModel(app: Application) : AndroidViewModel(app) {
             // harmless (the stricter rule simply stayed on longer); applying them early is not.
             queue.applyDue(now)
             val all = db.policyDao().getAll()
+            val websiteMatchers = websiteMatchersOf(all)
             val dayStart = dayStartMs(now, settingsRepo.current().dayStartHour)
             val result = buildMap {
                 for (p in all) {
@@ -218,7 +222,7 @@ class RotblockViewModel(app: Application) : AndroidViewModel(app) {
                     // out hours the rule was not live for -- both through the same two calls the
                     // engine makes, so the bar cannot say something the block screen disagrees with.
                     val since = minOf(now - windowMs, if (p.poolSeconds > 0) dayStart else now)
-                    val recorded = p.chargedTargets
+                    val recorded = targetsCharged(p, websiteMatchers)
                         .flatMap { db.usageDao().forTargetSince(it, since) }
                         .distinctBy { it.id }
                         .map { it.toSession() }
