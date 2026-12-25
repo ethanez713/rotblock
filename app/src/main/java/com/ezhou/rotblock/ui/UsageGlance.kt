@@ -30,6 +30,7 @@ import com.ezhou.rotblock.insights.formatHoursMinutes
 import com.ezhou.rotblock.readout.DayBarsView
 import com.ezhou.rotblock.readout.HourClocksView
 import com.ezhou.rotblock.readout.barColor
+import com.ezhou.rotblock.readout.compareHead
 import com.ezhou.rotblock.readout.stackColor
 
 val MoreRedLight = Color(0xFFE80808)
@@ -89,14 +90,9 @@ fun CompareDelta(
         d < 0 -> lessColor()
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val head = when {
-        d > 0 -> "${formatHoursMinutes(d * 60_000L)} more"
-        d < 0 -> "${formatHoursMinutes(-d * 60_000L)} less"
-        else -> "same"
-    }
     Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            head,
+            compareHead(todayMs, avgMs),
             color = color,
             fontFamily = InterstitialMono,
             fontSize = headSize,

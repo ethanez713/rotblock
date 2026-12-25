@@ -10,6 +10,7 @@ import com.ezhou.rotblock.insights.foldStats
 import com.ezhou.rotblock.insights.formatHoursMinutes
 import com.ezhou.rotblock.insights.recentDayStarts
 import com.ezhou.rotblock.insights.yTicks
+import com.ezhou.rotblock.readout.compareHead
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -366,6 +367,13 @@ class DeltaMinutesTest {
         assertEquals(24L, deltaMinutes(102 * MIN, 78 * MIN))
         assertEquals(-10L, deltaMinutes(50 * MIN, 60 * MIN))
         assertEquals(0L, deltaMinutes(HOUR + 20_000L, HOUR))
+    }
+
+    @Test
+    fun `the comparison reads on into 'than your 30-day average'`() {
+        assertEquals("24m more", compareHead(102 * MIN, 78 * MIN))
+        assertEquals("10m less", compareHead(50 * MIN, 60 * MIN))
+        assertEquals("no more or less", compareHead(HOUR, HOUR))
     }
 }
 

@@ -25,7 +25,7 @@ fun compareHead(todayMs: Long, avgMs: Long): String {
     return when {
         d > 0 -> "${formatHoursMinutes(d * 60_000L)} more"
         d < 0 -> "${formatHoursMinutes(-d * 60_000L)} less"
-        else -> "same"
+        else -> "no more or less"
     }
 }
 
