@@ -18,6 +18,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -128,6 +129,8 @@ private fun CustomDurationChip(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
+            // FilterChip pads itself to this height too; without it the field sits above its row.
+            .minimumInteractiveComponentSize()
             .height(FilterChipDefaults.Height)
             .widthIn(min = 96.dp)
             .background(
