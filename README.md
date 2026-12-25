@@ -15,7 +15,7 @@ account, no subscription.
   </tr>
   <tr>
     <td valign="top"><b>Blocks.</b> Pauses left today, workout mode, and a loosening change waiting out its delay before it applies. It can still be cancelled.</td>
-    <td valign="top"><b>Rules.</b> A group sharing one quota across apps and sites, rolling quotas such as 3 minutes in any hour, a weekday 9–6 schedule, and how often each rule has blocked.</td>
+    <td valign="top"><b>Rules.</b> A group sharing one quota across apps and sites, rolling quotas such as 10 minutes in any hour, a weekday 9–5 schedule, and how often each rule has blocked.</td>
     <td valign="top"><b>Insights.</b> Where the time went, rotblocked against unblocked, with each day's screen time split above and below the line.</td>
   </tr>
   <tr>
