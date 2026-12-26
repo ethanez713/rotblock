@@ -65,7 +65,7 @@ blocks nothing. Battery is treated as a correctness requirement, one rank below 
 ## Install
 
 It is not on any app store: build it and sideload it. JDK 17 and an Android SDK with
-platform 36; no Android Studio needed.
+platform 37; no Android Studio needed.
 
 ```
 ./gradlew assembleDebug

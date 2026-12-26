@@ -70,7 +70,7 @@ On-device regression checks for the rules above, and the one-time sideload setup
 does not know. After changing a version, delete its `<components>` entries and rerun the three tasks
 with `--write-verification-metadata sha256`, then read the diff.
 
-Needs JDK 17 and an Android SDK with platform 36; no Android Studio required.
+Needs JDK 17 and an Android SDK with platform 37; no Android Studio required.
 
 targetSdk tracks whatever Play requires of new submissions; 36 is the bar from 31 Aug 2026.
 A *clean* build APK is ~24MB; an incremental one balloons to ~55MB from zipflinger padding —
