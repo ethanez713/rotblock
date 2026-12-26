@@ -68,7 +68,8 @@ On-device regression checks for the rules above, and the one-time sideload setup
 
 `gradle/verification-metadata.xml` holds the checksum of every library, and a build stops at one it
 does not know. After changing a version, delete its `<components>` entries and rerun the three tasks
-with `--write-verification-metadata sha256`, then read the diff.
+with `--write-verification-metadata sha256` and `GRADLE_USER_HOME` set to an empty directory (files
+already in the cache are used without being recorded), then read the diff.
 
 Needs JDK 17 and an Android SDK with platform 37; no Android Studio required.
 
