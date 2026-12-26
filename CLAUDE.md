@@ -66,6 +66,10 @@ On-device regression checks for the rules above, and the one-time sideload setup
 ./gradlew lintDebug              # CI fails on a lint error
 ```
 
+`gradle/verification-metadata.xml` holds the checksum of every library, and a build stops at one it
+does not know. After changing a version, delete its `<components>` entries and rerun the three tasks
+with `--write-verification-metadata sha256`, then read the diff.
+
 Needs JDK 17 and an Android SDK with platform 36; no Android Studio required.
 
 targetSdk tracks whatever Play requires of new submissions; 36 is the bar from 31 Aug 2026.
